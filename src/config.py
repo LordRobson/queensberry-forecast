@@ -10,7 +10,7 @@ TZ = "Pacific/Auckland"
 
 # Forecast point. Open-Meteo's grid is roughly 9-11 km, so a few km of error here does not matter,
 # but please confirm the elevation (metres) for the spot you care about.
-LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.90, "lon": 169.25, "elev": 320}
+LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.90, "lon": 169.25, "elev": 500}
 
 # Weather Underground personal weather stations used as ground truth.
 # Each gets its own bias correction; the Queensberry forecast is the weighted mean of them.

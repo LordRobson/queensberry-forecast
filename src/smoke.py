@@ -47,8 +47,8 @@ def main():
     print("== Weather Underground ==")
     key = wu.key_from_env()
     if not key:
-        bad.append("WU_API_KEY secret is not set")
-        print("  WU_API_KEY not set")
+        print("  No WU_API_KEY set: running in raw-model mode (no local corrections or scorecard).")
+        print("  That is fine. Forecasts are still logged so they can be scored once an observation source exists.")
     else:
         for st in C.STATIONS:
             try:

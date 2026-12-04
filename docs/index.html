@@ -94,7 +94,7 @@
   </header>
   <div id="banner"></div>
   <section class="tiles" id="tiles" aria-label="Next 48 hours at a glance"></section>
-  <section class="card"><h2>Temperature</h2><p class="sub">Next 48 hours, local-corrected. Shaded bands are nights.</p>
+  <section class="card"><h2>Temperature</h2><p class="sub">Next 48 hours. Shaded bands are nights.</p>
     <div class="legend" id="lg-temp"></div><div class="chart" id="ch-temp"></div></section>
   <section class="card"><h2>Wind</h2><p class="sub">Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
     <div class="legend" id="lg-wind"></div><div class="chart" id="ch-wind"></div></section>
@@ -287,7 +287,10 @@ function render() {
   $("updated").textContent = `Updated ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
   $("banner").innerHTML = age > 3 ? `<div class="banner warn">▲ This forecast is ${age.toFixed(0)} hours old. The hourly update may have failed — check the Actions tab on GitHub.</div>` : "";
   const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
-  if (!anyCorr) $("banner").innerHTML += `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
+  const noObs = Object.values(L.stations).every(s => !s.n_train);
+  if (!anyCorr) $("banner").innerHTML += noObs
+    ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
+    : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
 
   tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
   $("foot").textContent = "Free data: Open-Meteo models + Weather Underground stations. Corrections are statistical and re-scored every run.";
@@ -340,13 +343,14 @@ function charts(H) {
   const nr = nightRuns(x0, x1), hours = H.map(h => h.ms), byMs = Object.fromEntries(H.map(h => [h.ms, h]));
   const ot = obsAvg("temp").filter(p => p[0] >= x0), ow = obsAvg("wind").filter(p => p[0] >= x0);
   const hasObs = ot.length > 0;
+  const corr = Object.values(L.stations).some(s => s.active && s.active.length);   // false in raw-model mode
 
-  legend($("lg-temp"), [{ name: "Corrected", color: css("--s1") }, { name: "Raw model blend", color: css("--s2"), cls: "dash" }, { name: "Model spread", color: css("--band"), cls: "sq" }].concat(hasObs ? [{ name: "Station average (observed)", color: css("--s3"), cls: "pt" }] : []));
-  lineChart($("ch-temp"), { x0, x1, now, hours, nightRuns: nr, aria: "Temperature forecast, corrected and raw, next 48 hours",
-    series: [{ name: "Raw", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.temp_raw]) }, { name: "Corrected", color: css("--s1"), pts: H.map(h => [h.ms, h.temp]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ot }],
+  legend($("lg-temp"), (corr ? [{ name: "Corrected", color: css("--s1") }, { name: "Raw model blend", color: css("--s2"), cls: "dash" }] : [{ name: "Model blend (ECMWF, ICON, GFS)", color: css("--s1") }]).concat([{ name: "Model spread", color: css("--band"), cls: "sq" }], hasObs ? [{ name: "Station average (observed)", color: css("--s3"), cls: "pt" }] : []));
+  lineChart($("ch-temp"), { x0, x1, now, hours, nightRuns: nr, aria: corr ? "Temperature forecast, corrected and raw, next 48 hours" : "Temperature forecast, model blend, next 48 hours",
+    series: (corr ? [{ name: "Raw", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.temp_raw]) }] : []).concat([{ name: "Corrected", color: css("--s1"), pts: H.map(h => [h.ms, h.temp]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ot }]),
     band: { pts: H.filter(h => h.temp_sd != null).map(h => [h.ms, h.temp_raw - h.temp_sd, h.temp_raw + h.temp_sd]) },
     ref: { v: 0, label: "0° frost" },
-    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>Corrected ${fmt(h.temp, 1)}°<br>Raw ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})<br>Cloud ${fmt(h.cloud)}%`; } });
+    tipFn: t => { const h = byMs[t]; return h && (corr ? `<b>${full(t)}</b><br>Corrected ${fmt(h.temp, 1)}°<br>Raw ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})<br>Cloud ${fmt(h.cloud)}%` : `<b>${full(t)}</b><br>${fmt(h.temp, 1)}° (±${fmt(h.temp_sd, 1)} between models)<br>Cloud ${fmt(h.cloud)}%`); } });
 
   legend($("lg-wind"), [{ name: "Wind", color: css("--s1") }, { name: "Gust", color: css("--s2") }].concat(ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
   lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust forecast, next 48 hours",
@@ -368,7 +372,7 @@ function obsNow() {
     const age = (Date.now() - Date.parse(o.t)) / 36e5;
     return `<div><b>${st}</b> ${fmt(o.temp, 1)}° · ${fmt(o.wind)} km/h ${compass(o.wdir)} (gust ${fmt(o.gust)}) <span>· ${age < 1.5 ? "just now" : age.toFixed(0) + " h ago"}</span></div>`;
   });
-  $("obs").innerHTML = rows.length ? rows.join("") : `<span>No station observations yet. Add the WU_API_KEY secret to turn on local corrections.</span>`;
+  $("obs").innerHTML = rows.length ? rows.join("") : `<span>No local station observations connected yet.</span>`;
 }
 
 function table(H) {

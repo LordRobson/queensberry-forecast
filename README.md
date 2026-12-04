@@ -4,19 +4,33 @@ A free, cloud-only 48-hour forecast for Queensberry (Wanaka), corrected against 
 stations (ICROMW58, ICROMW76) and scored against what actually happened. Nothing runs on your computer: GitHub
 Actions does the work every hour and GitHub Pages hosts the phone dashboard.
 
+## Current mode: raw models only (no station key)
+
+There is no Weather Underground key, so this runs in **raw-model mode**: the forecast is the average of ECMWF, ICON
+and GFS for Queensberry, with spread bands, frost flags and rain chance, but no local correction and no scorecard.
+The dashboard says so in a banner. Every forecast is still logged (`data/forecast_raw_log.csv`), so once an
+observation source exists, past forecasts can be scored against it.
+
 ## Setup (about 10 minutes)
 
 1. **Create a GitHub repository** (public; free GitHub accounts can only use Pages on public repos) and upload
-   this folder's contents to it. The logs and dashboard are then public. Your API key is not, it lives in a secret.
-2. **Add the Weather Underground key**: repo Settings > Secrets and variables > Actions > New repository secret,
-   name `WU_API_KEY`. WU keys are free if you own or register a station (account > API Keys).
-3. **Turn on Pages**: Settings > Pages > Source: **GitHub Actions**.
-4. **Run `smoke-test`** (Actions tab > smoke-test > Run workflow). It runs the unit tests, then calls Open-Meteo and
-   WU for real and prints what came back: which models answered, how far each station is from the forecast point,
-   and how WU reports rainfall. Read its output before trusting anything else. Fix any PROBLEMS it lists.
-5. **Run `bootstrap-obs`** once (45 days of station history) so corrections work from the first forecast.
-6. **Run `forecast`** once by hand. After that it runs hourly. Your dashboard is at
+   this folder's contents to it. The logs and dashboard are then public.
+2. **Turn on Pages**: Settings > Pages > Source: **GitHub Actions**.
+3. **Run `smoke-test`** (Actions tab > smoke-test > Run workflow). It runs the unit tests, then calls Open-Meteo for
+   real and prints which models answered. Read its output before trusting anything else; fix any PROBLEMS it lists.
+4. **Run `forecast`** once by hand. After that it runs hourly. Your dashboard is at
    `https://<your-username>.github.io/<repo-name>/`. On your phone, use Share > Add to Home Screen.
+
+## Turning on local corrections later
+
+Corrections need hourly observations from a station near Queensberry. Options, none set up yet:
+- **MetService 1-minute observations API**: email api.queries@metservice.com for a key, then call `GET /weatherStation`
+  to find stations near Wanaka/Cromwell. Holds 60 days of history, so past logged forecasts can be scored straight away.
+- **Weather Underground**: `src/wu.py` already works if you ever get a key (repo secret `WU_API_KEY`, then run
+  `bootstrap-obs` once). Only for stations you own or register.
+- Any other source: write an adapter that returns the same columns as `wu.recent()` (`time_utc, station, temp, dew, rh,
+  wind, gust, wdir, precip`, metric units, hourly) and call it from `ingest_obs()` in `src/run.py`. The correction and
+  scoring code needs no changes. Update the station names in `STATIONS` in `src/config.py` to match.
 
 ## What it does each hour
 
@@ -43,11 +57,11 @@ Actions does the work every hour and GitHub Pages hosts the phone dashboard.
 
 - **Forecast point**: `LOCATION` in `src/config.py` is approximate (-44.90, 169.25, 320 m). Open-Meteo's grid is ~10 km so
   small errors don't matter, but set the elevation to your spot.
-- **Stations**: the smoke test prints each station's distance from the forecast point. IDs starting `ICROMW` are
-  Cromwell-area; if one is far from Queensberry or sits somewhere very different (valley floor vs exposed terrace),
-  that is useful micro-climate signal but changes how to read its corrections. Weights are in `STATIONS`.
-- **WU rainfall**: WU can report `precipTotal` as hourly or as a daily running total. The code detects which, and you can
-  force it with a `WU_PRECIP_MODE` env var (`hourly` or `cumulative`). Check the smoke test's raw values on a wet day.
+- **Stations** (once an observation source exists): the config still lists ICROMW58 and ICROMW76 as placeholders. Replace
+  them with whichever stations you can actually get data for, and check how far each is from Queensberry and whether it
+  sits on the valley floor or an exposed terrace, since that changes how to read its corrections. Weights are in `STATIONS`.
+- **WU rainfall** (only if WU is used): `precipTotal` can be hourly or a daily running total. The code detects which, and
+  you can force it with a `WU_PRECIP_MODE` env var (`hourly` or `cumulative`).
 - **Schedules**: GitHub may run the hourly job a few minutes late or skip one. The dashboard warns when data is over 3 hours old.
 
 ## Files

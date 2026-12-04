@@ -204,6 +204,32 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
     assert len(store.read(run.RAW_LOG)) == n1
 
 
+def test_keyless_mode_runs_and_logs(tmp_path, monkeypatch):
+    """No WU key and no observations: raw forecast still publishes, snapshots still log for later scoring."""
+    now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
+    monkeypatch.setattr(C, "DATA", tmp_path / "data")
+    monkeypatch.setattr(C, "SITE", tmp_path / "site")
+    names = {"OBS_LOG": "obs_log.csv", "RAW_LOG": "forecast_raw_log.csv",
+             "CORR_LOG": "forecast_corr_log.csv", "HISTORY": "scorecard_history.csv"}
+    for name, f in names.items():
+        monkeypatch.setattr(run, name, C.DATA / f)
+    fc = synthetic_forecast(now)
+    monkeypatch.setattr(openmeteo, "fetch_forecast", lambda: fc)
+    monkeypatch.setattr(openmeteo, "fetch_history", lambda a, b: fc)
+    monkeypatch.delenv("WU_API_KEY", raising=False)
+    monkeypatch.setattr(wu, "recent", lambda *a, **k: (_ for _ in ()).throw(AssertionError("WU must not be called without a key")))
+
+    run.main()
+    latest = json.loads((C.SITE / "data" / "latest.json").read_text())
+    assert len(latest["hourly"]) == C.FORECAST_HOURS
+    assert all(s["n_train"] == 0 and s["active"] == [] for s in latest["stations"].values())
+    h = latest["hourly"][0]
+    assert h["temp"] == h["temp_raw"] and h["wind"] == h["wind_raw"]      # passthrough, nothing corrected
+    assert json.loads((C.SITE / "data" / "scorecard.json").read_text())["skill"] == []
+    assert len(store.read(run.RAW_LOG)) == C.FORECAST_HOURS               # snapshot logged for future scoring
+    assert not (C.DATA / "obs_log.csv").exists()
+
+
 def test_verification_scores_a_known_forecast():
     """Snapshot issued 48h before 'now'; verify corrected beats blend where the signature exists."""
     raw, obs = make_history(days=15)

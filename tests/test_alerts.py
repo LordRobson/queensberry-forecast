@@ -90,3 +90,15 @@ def test_feed_outage_or_garbage_never_raises():
     assert junk["ok"] is True and junk["items"] == [] and junk["n_feed_entries"] == 0
     broken = alerts.fetch_alerts(get=fake_get({alerts.FEED_URL: "not xml at all"}))
     assert broken["ok"] is False
+
+
+def test_time_budget_stops_the_loop_and_flags_truncation(monkeypatch):
+    base = "https://alerts.metservice.com/cap/"
+    docs = {alerts.FEED_URL: rss([(f"Orange Wind Warning {n}", base + str(n), "") for n in range(5)])}
+    for n in range(5):
+        docs[base + str(n)] = cap(str(n), f"Orange Wind Warning {n} - Central Otago", "Central Otago", event="Wind")
+    monkeypatch.setattr(alerts, "BUDGET_S", -1)          # budget already spent
+    res = alerts.fetch_alerts(get=fake_get(docs))
+    assert res["ok"] and res["truncated"] is True and res["items"] == []      # the dashboard must not read this as "all clear"
+    monkeypatch.setattr(alerts, "BUDGET_S", 40)
+    assert alerts.fetch_alerts(get=fake_get(docs))["truncated"] is False

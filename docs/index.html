@@ -292,9 +292,10 @@ const okUrl = u => typeof u === "string" && u.startsWith("https://") ? u : MET_P
 function warnings() {
   const host = $("warn"); if (!Wn) { host.innerHTML = ""; return; }
   const link = (u, t) => `<a href="${esc(okUrl(u))}" target="_blank" rel="noopener">${t}</a>`;
-  if (!Wn.ok) { host.innerHTML = `<div class="banner warn">▲ Couldn't check MetService warnings just now. ${link(Wn.page, "See current warnings on MetService ↗")}</div>`; return; }
-  const checked = Wn.fetched_at ? full(Date.parse(Wn.fetched_at)) : "";
   const items = Wn.items || [];
+  // Never claim "all clear" if the check failed or ran out of time before looking at every alert.
+  if (!Wn.ok || (Wn.truncated && !items.length)) { host.innerHTML = `<div class="banner warn">▲ Couldn't check MetService warnings just now. ${link(Wn.page, "See current warnings on MetService ↗")}</div>`; return; }
+  const checked = Wn.fetched_at ? full(Date.parse(Wn.fetched_at)) : "";
   if (!items.length) { host.innerHTML = `<div class="banner">✓ No MetService warnings or watches for Otago · checked ${esc(checked)} · ${link(Wn.page, "MetService warnings ↗")}</div>`; return; }
   host.innerHTML = items.map(i => {
     const a = i.onset ? Date.parse(i.onset) : null, b = i.expires ? Date.parse(i.expires) : null;
@@ -303,7 +304,7 @@ function warnings() {
     return `<div class="wcard ${esc(i.level || "")}"><div><b>▲ ${esc(i.title)}</b></div>` +
       `<div class="small">${esc([areas, when].filter(Boolean).join(" · "))}</div>` +
       `<div class="small">${i.relevance === "local" ? "Your area" : "Wider Otago region"} · ${link(i.url, "Full warning on MetService ↗")}</div></div>`;
-  }).join("") + `<div class="small">Checked ${esc(checked)}</div>`;
+  }).join("") + `<div class="small">Checked ${esc(checked)}${Wn.truncated ? " · list may be incomplete, see MetService" : ""}</div>`;
 }
 
 async function init() {
@@ -328,7 +329,7 @@ function render() {
 
   warnings(); tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
   $("foot").textContent = "Free data: Open-Meteo models, local station observations when connected. Corrections are statistical and re-scored every run." +
-    (Wn ? " Warnings: MetService official feed, shown as published; MetService does not endorse this site." : "");
+    (Wn ? " Warnings: © Meteorological Service of New Zealand Limited, licensed CC BY 4.0, shown as published from MetService's official feed. MetService does not endorse this site." : "");
 }
 
 function windows(H, test) {

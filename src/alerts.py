@@ -5,6 +5,7 @@ The feed layout was not verifiable when this was written, so parsing is delibera
 it accepts RSS or Atom, and CAP 1.x alerts either linked from entries or served directly.
 """
 import re
+import time
 import unicodedata
 from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
@@ -20,7 +21,8 @@ LOCAL = ["central otago", "queenstown", "wanaka", "southern lakes", "lakes and h
          "otago headwaters", "cromwell", "lindis", "lakes district"]
 REGION = ["otago"]
 
-MAX_ENTRIES = 80
+MAX_ENTRIES = 40
+BUDGET_S = 40      # hard cap on total time spent following alert links, so a slow feed can never stall the hourly run
 
 
 def _local(tag):
@@ -52,7 +54,7 @@ def relevance(text):
     return None
 
 
-def _get(url, timeout=30):
+def _get(url, timeout=(5, 12)):
     r = requests.get(url, headers={"User-Agent": UA, "Accept": "application/xml, text/xml, */*"}, timeout=timeout)
     r.raise_for_status()
     return r.text
@@ -188,7 +190,8 @@ _LEVEL_RANK = {"red": 0, "orange": 1, "yellow": 2, None: 3}
 def fetch_alerts(get=None):
     get = get or _get
     out = {"ok": False, "fetched_at": _iso(datetime.now(timezone.utc)), "source": FEED_URL, "page": PAGE_URL,
-           "n_feed_entries": 0, "n_cap_fetched": 0, "items": [], "error": None}
+           "n_feed_entries": 0, "n_cap_fetched": 0, "items": [], "error": None, "truncated": False}
+    deadline = time.monotonic() + BUDGET_S
     try:
         kind, payload = parse_feed(get(FEED_URL))
     except Exception as e:
@@ -204,6 +207,9 @@ def fetch_alerts(get=None):
             out["n_feed_entries"] = len(payload)
             seen = set()
             for e in payload[:MAX_ENTRIES]:
+                if time.monotonic() > deadline:
+                    out["truncated"] = True      # out of time: report what we have rather than hang
+                    break
                 cap = None
                 link = _safe_url(e.get("link"))
                 # A title like "Orange Heavy Rain Warning" can hide the area, so follow each entry's link to its

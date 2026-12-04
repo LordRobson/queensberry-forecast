@@ -13,11 +13,13 @@ HISTORY_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 MODEL_VARS = ["temp", "dew", "cloud", "wind", "wdir", "gust", "precip"]
 
 
-def _get(url, params, tries=3):
+def _get(url, params, tries=5):
+    """GET with retries. GitHub's runners sometimes fail to reach Open-Meteo for a minute (connect / TLS timeouts),
+    so use a short connect timeout and back off 3, 6, 12, 24 s between attempts."""
     last = None
     for i in range(tries):
         try:
-            r = requests.get(url, params=params, timeout=45)
+            r = requests.get(url, params=params, timeout=(10, 30))
             if r.status_code == 200:
                 return r.json()
             last = RuntimeError(f"Open-Meteo {r.status_code}: {r.text[:200]}")
@@ -25,7 +27,8 @@ def _get(url, params, tries=3):
                 break
         except requests.RequestException as e:
             last = e
-        time.sleep(3 * (i + 1))
+        if i < tries - 1:
+            time.sleep(3 * 2 ** i)
     raise last
 
 

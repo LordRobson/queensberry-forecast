@@ -17,7 +17,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -34,7 +34,10 @@ jobs:
       - name: Fetch, correct, log, verify, build dashboard
         env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
-        run: python -m src.run
+        # Up to three attempts: a short network blip reaching Open-Meteo should not fail the whole run.
+        run: |
+          python -m src.run || { echo "attempt 1 failed, retrying in 60s"; sleep 60; python -m src.run; } \
+            || { echo "attempt 2 failed, retrying in 120s"; sleep 120; python -m src.run; }
 
       - name: Commit logs
         run: |

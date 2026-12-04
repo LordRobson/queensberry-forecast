@@ -55,7 +55,7 @@ Corrections need hourly observations from a station near Queensberry. Options, n
 
 ## Known assumptions to check on your first runs
 
-- **Forecast point**: `LOCATION` in `src/config.py` is approximate (-44.90, 169.25, 500 m). Open-Meteo's grid is ~10 km so
+- **Forecast point**: `LOCATION` in `src/config.py` is approximate (-44.80, 169.31, 500 m, deliberately rounded to ~1 km because this repo is public). Open-Meteo's grid is ~10 km so
   small errors don't matter, but set the elevation to your spot.
 - **Stations** (once an observation source exists): the config still lists ICROMW58 and ICROMW76 as placeholders. Replace
   them with whichever stations you can actually get data for, and check how far each is from Queensberry and whether it

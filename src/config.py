@@ -8,9 +8,9 @@ STATIC = ROOT / "docs"    # dashboard source (index.html)
 
 TZ = "Pacific/Auckland"
 
-# Forecast point. Open-Meteo's grid is roughly 9-11 km, so a few km of error here does not matter,
-# but please confirm the elevation (metres) for the spot you care about.
-LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.90, "lon": 169.25, "elev": 500}
+# Forecast point, deliberately rounded to ~1 km: the repo and dashboard are public, and Open-Meteo's ~10 km grid gains nothing from more precision.
+# Elevation (metres) is the real property elevation, which Open-Meteo uses to adjust temperature.
+LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.80, "lon": 169.31, "elev": 500}
 
 # Weather Underground personal weather stations used as ground truth.
 # Each gets its own bias correction; the Queensberry forecast is the weighted mean of them.

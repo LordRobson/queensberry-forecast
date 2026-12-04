@@ -51,6 +51,14 @@
   .banner { border-radius: 10px; padding: 9px 12px; font-size: 13px; border: 1px solid var(--border);
             background: var(--surface); }
   .banner.warn { border-color: var(--warn); }
+  #warn { display: grid; gap: 8px; }
+  #warn:empty { display: none; }
+  .wcard { border-radius: 10px; padding: 9px 12px; font-size: 13.5px; border: 1px solid var(--border);
+           border-left: 5px solid var(--warn); background: var(--surface); }
+  .wcard.red { border-left-color: var(--crit); }
+  .wcard.orange { border-left-color: #e8590c; }
+  .wcard .small { margin-top: 2px; }
+  .banner a, .wcard a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 2px; }
   .tiles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
   .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; min-height: 96px; }
   .tile .lbl { font-size: 12px; color: var(--ink-2); }
@@ -96,6 +104,7 @@
     <h1 id="title">Queensberry Weather</h1>
     <p id="updated">Loading…</p>
   </header>
+  <div id="warn" aria-live="polite"></div>
   <div id="banner"></div>
   <section class="tiles" id="tiles" aria-label="Next 48 hours at a glance"></section>
   <section class="card"><h2>Temperature</h2><p class="sub">Next 48 hours. Shaded bands are nights.</p>
@@ -273,11 +282,32 @@ function barChart(host, cfg) {
 }
 
 // ---- data
-let L = null, S = null;
+let L = null, S = null, Wn = null;
 const cleanJSON = u => fetch(u + "?t=" + Date.now()).then(r => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const MET_PAGE = "https://www.metservice.com/warnings/home";
+const okUrl = u => typeof u === "string" && u.startsWith("https://") ? u : MET_PAGE;
+
+// Official MetService warnings. Text is shown exactly as published (headline + areas), with a link to the full warning.
+function warnings() {
+  const host = $("warn"); if (!Wn) { host.innerHTML = ""; return; }
+  const link = (u, t) => `<a href="${esc(okUrl(u))}" target="_blank" rel="noopener">${t}</a>`;
+  if (!Wn.ok) { host.innerHTML = `<div class="banner warn">▲ Couldn't check MetService warnings just now. ${link(Wn.page, "See current warnings on MetService ↗")}</div>`; return; }
+  const checked = Wn.fetched_at ? full(Date.parse(Wn.fetched_at)) : "";
+  const items = Wn.items || [];
+  if (!items.length) { host.innerHTML = `<div class="banner">✓ No MetService warnings or watches for Otago · checked ${esc(checked)} · ${link(Wn.page, "MetService warnings ↗")}</div>`; return; }
+  host.innerHTML = items.map(i => {
+    const a = i.onset ? Date.parse(i.onset) : null, b = i.expires ? Date.parse(i.expires) : null;
+    const when = a && b ? `${full(a)} to ${full(b)}` : b ? `until ${full(b)}` : a ? `from ${full(a)}` : "";
+    const areas = (i.areas || []).join("; ");
+    return `<div class="wcard ${esc(i.level || "")}"><div><b>▲ ${esc(i.title)}</b></div>` +
+      `<div class="small">${esc([areas, when].filter(Boolean).join(" · "))}</div>` +
+      `<div class="small">${i.relevance === "local" ? "Your area" : "Wider Otago region"} · ${link(i.url, "Full warning on MetService ↗")}</div></div>`;
+  }).join("") + `<div class="small">Checked ${esc(checked)}</div>`;
+}
 
 async function init() {
-  try { [L, S] = await Promise.all([cleanJSON("data/latest.json"), cleanJSON("data/scorecard.json").catch(() => ({ rows: [], skill: [] }))]); }
+  try { [L, S, Wn] = await Promise.all([cleanJSON("data/latest.json"), cleanJSON("data/scorecard.json").catch(() => ({ rows: [], skill: [] })), cleanJSON("data/warnings.json").catch(() => null)]); }
   catch (e) { $("updated").textContent = "No forecast published yet. The first run of the GitHub Action creates it."; return; }
   // re-render only when the width changes: mobile URL-bar show/hide fires resize and would wipe an open tooltip
   render(); let t, w = innerWidth;
@@ -296,8 +326,9 @@ function render() {
     ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
     : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
 
-  tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
-  $("foot").textContent = "Free data: Open-Meteo models + Weather Underground stations. Corrections are statistical and re-scored every run.";
+  warnings(); tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
+  $("foot").textContent = "Free data: Open-Meteo models, local station observations when connected. Corrections are statistical and re-scored every run." +
+    (Wn ? " Warnings: MetService official feed, shown as published; MetService does not endorse this site." : "");
 }
 
 function windows(H, test) {

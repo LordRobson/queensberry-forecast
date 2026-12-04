@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from . import openmeteo, store, verify, wu
+from . import alerts, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
 OBS_LOG = C.DATA / "obs_log.csv"
@@ -174,6 +174,13 @@ def main():
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
     build_site(now, fc, blend, per_station, qb, correctors, obs)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
+    try:
+        warn = alerts.fetch_alerts()
+    except Exception as e:  # fetch_alerts should never raise, but warnings must never break the forecast
+        warn = {"ok": False, "error": f"{type(e).__name__}: {e}", "items": []}
+    (C.SITE / "data" / "warnings.json").write_text(json.dumps(warn, separators=(",", ":")))
+    log(f"warnings: ok={warn.get('ok')} feed_entries={warn.get('n_feed_entries')} for_otago={len(warn.get('items', []))}"
+        + (f" error={warn.get('error')}" if warn.get("error") else ""))
     weekly(sc, now)
     log("done")
 

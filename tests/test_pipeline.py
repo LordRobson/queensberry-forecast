@@ -12,6 +12,13 @@ from src.correct import Corrector, sector
 RNG = np.random.default_rng(7)
 
 
+@pytest.fixture(autouse=True)
+def no_live_feed(monkeypatch):
+    """Tests never touch the network; the warnings feed is stubbed unless a test installs its own."""
+    from src import alerts
+    monkeypatch.setattr(alerts, "fetch_alerts", lambda *a, **k: {"ok": True, "items": [], "n_feed_entries": 0})
+
+
 def make_history(days=40, end="2026-12-01"):
     """Synthetic 'archived forecast' blend + station obs with a known local signature:
     clear calm nights are 3C colder than the models say, NW wind is 1.5x stronger, SE wind 0.7x."""

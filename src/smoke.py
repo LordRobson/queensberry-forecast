@@ -73,6 +73,21 @@ def main():
                 bad.append(f"{st}: {e}")
                 print(f"  {st}: FAILED: {e}")
 
+    print("== MetService warnings feed (optional: failure here is a note, not a problem) ==")
+    try:
+        import requests
+        from . import alerts
+        r = requests.get(alerts.FEED_URL, headers={"User-Agent": alerts.UA}, timeout=30)
+        print(f"  GET {alerts.FEED_URL} -> HTTP {r.status_code}, {r.headers.get('content-type')}, {len(r.text)} chars")
+        print("  first 600 chars:", " ".join(r.text[:600].split()))
+        res = alerts.fetch_alerts()
+        print(f"  parsed: ok={res['ok']} feed_entries={res['n_feed_entries']} cap_documents={res['n_cap_fetched']} "
+              f"matching_otago={len(res['items'])}" + (f" error={res['error']}" if res["error"] else ""))
+        for it in res["items"][:5]:
+            print(f"   - [{it['relevance']}] {it['title']} | areas: {'; '.join(it['areas']) or '-'} | expires {it['expires']}")
+    except Exception as e:
+        print(f"  could not check the feed: {type(e).__name__}: {e}")
+
     print()
     if bad:
         print("PROBLEMS:\n - " + "\n - ".join(bad))

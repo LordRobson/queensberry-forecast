@@ -377,9 +377,11 @@ function obsAvg(key) {
 }
 
 function charts(H) {
-  const now = Date.parse(L.issue_time), x1 = H[H.length - 1].ms, x0 = now - 24 * 36e5;
+  const now = Date.parse(L.issue_time), x1 = H[H.length - 1].ms;
+  // Leave room for the past 24 h only when there are station observations to draw there; otherwise start just before "now".
+  const allT = obsAvg("temp"), allW = obsAvg("wind"), x0 = now - (allT.length || allW.length ? 24 : 3) * 36e5;
   const nr = nightRuns(x0, x1), hours = H.map(h => h.ms), byMs = Object.fromEntries(H.map(h => [h.ms, h]));
-  const ot = obsAvg("temp").filter(p => p[0] >= x0), ow = obsAvg("wind").filter(p => p[0] >= x0);
+  const ot = allT.filter(p => p[0] >= x0), ow = allW.filter(p => p[0] >= x0);
   const hasObs = ot.length > 0;
   const corr = Object.values(L.stations).some(s => s.active && s.active.length);   // false in raw-model mode
 

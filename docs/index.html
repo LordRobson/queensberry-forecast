@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Queensberry">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<title>Queensberry Weather</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894;
+    --night: rgba(25,25,25,.045);
+    --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --good-ink: #006c10;
+    --band: rgba(37,125,224,.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919;
+      --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888;
+      --night: rgba(255,255,255,.05); --good-ink: #53c556;
+      --band: rgba(51,140,237,.20);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --night: rgba(255,255,255,.05);
+    --good-ink: #53c556; --band: rgba(51,140,237,.20);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         padding: max(14px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  header p { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .card h2 { font-size: 14px; margin: 0 0 2px; }
+  .sub { color: var(--ink-2); font-size: 12.5px; margin: 0 0 8px; }
+  .banner { border-radius: 10px; padding: 9px 12px; font-size: 13px; border: 1px solid var(--border);
+            background: var(--surface); }
+  .banner.warn { border-color: var(--warn); }
+  .tiles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; min-height: 96px; }
+  .tile .lbl { font-size: 12px; color: var(--ink-2); }
+  .tile .big { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; margin-top: 2px; }
+  .tile .note { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-top: 4px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink-2); margin: 0 0 4px; }
+  .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+  .legend i.dash { border-top-style: dashed; }
+  .legend i.sq { height: 10px; width: 10px; border: 0; border-radius: 2px; }
+  .legend i.pt { height: 8px; width: 8px; border: 0; border-radius: 50%; }
+  .chart { position: relative; width: 100%; touch-action: pan-y; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 9px; font-size: 12px; line-height: 1.4; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+         white-space: nowrap; z-index: 3; display: none; }
+  .tip b { font-weight: 650; }
+  text { font-family: inherit; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 5px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  .scroll { overflow-x: auto; }
+  td.best { font-weight: 700; color: var(--good-ink); }
+  select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border);
+           background: var(--surface); color: var(--ink); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .small { font-size: 12.5px; color: var(--ink-2); }
+  .obs { display: grid; gap: 4px; font-size: 13px; }
+  .obs span { color: var(--ink-2); }
+  footer { font-size: 12px; color: var(--ink-2); text-align: center; padding: 4px 0 0; }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1 id="title">Queensberry Weather</h1>
+    <p id="updated">Loading…</p>
+  </header>
+  <div id="banner"></div>
+  <section class="tiles" id="tiles" aria-label="Next 48 hours at a glance"></section>
+  <section class="card"><h2>Temperature</h2><p class="sub">Next 48 hours, local-corrected. Shaded bands are nights.</p>
+    <div class="legend" id="lg-temp"></div><div class="chart" id="ch-temp"></div></section>
+  <section class="card"><h2>Wind</h2><p class="sub">Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
+    <div class="legend" id="lg-wind"></div><div class="chart" id="ch-wind"></div></section>
+  <section class="card"><h2>Rain chance</h2><p class="sub">Chance of a wet hour (0.2 mm or more), best 3-hour window.</p>
+    <div class="legend" id="lg-rain"></div><div class="chart" id="ch-rain"></div></section>
+  <section class="card"><h2>Right now</h2><div class="obs" id="obs"></div></section>
+  <section class="card"><details><summary>Table view (every 3 hours)</summary><div class="scroll" id="tbl" style="margin-top:8px"></div></details></section>
+  <section class="card"><div class="row"><h2 style="margin:0">How accurate has it been?</h2>
+    <select id="bucket" aria-label="Lead time"></select></div>
+    <p class="sub" id="sc-sub"></p><div class="scroll" id="score"></div><p class="small" id="skill"></p></section>
+  <section class="card"><details><summary>How your valley's wind differs from the models</summary><div id="local" style="margin-top:8px"></div></details></section>
+  <footer id="foot"></footer>
+</main>
+<script>
+"use strict";
+const TZ = "Pacific/Auckland";
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 0) => v == null || isNaN(v) ? "–" : Number(v).toFixed(d);
+const HM = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, hour: "numeric", hour12: true });
+const H23 = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" });
+const DAY = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "short" });
+const FULL = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
+const hour = ms => parseInt(H23.format(ms), 10);
+const hm = ms => HM.format(ms).replace(" ", "").toLowerCase();
+const full = ms => FULL.format(ms).replace(",", "").replace(/ ([ap])m/i, "$1m").toLowerCase().replace(/^./, c => c.toUpperCase());
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const compass = d => d == null ? "–" : COMPASS[Math.round(d / 22.5) % 16];
+
+// ---- sun elevation (same formula as the Python side) for night shading
+function sunEl(ms, lat, lon) {
+  const d = new Date(ms), start = Date.UTC(d.getUTCFullYear(), 0, 0);
+  const doy = Math.floor((ms - start) / 864e5), h = d.getUTCHours() + d.getUTCMinutes() / 60;
+  const g = 2 * Math.PI / 365 * (doy - 1 + (h - 12) / 24);
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const eqt = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const ha = (h * 60 + eqt + 4 * lon) / 4 - 180, la = lat * Math.PI / 180;
+  return Math.asin(Math.sin(la) * Math.sin(decl) + Math.cos(la) * Math.cos(decl) * Math.cos(ha * Math.PI / 180)) * 180 / Math.PI;
+}
+
+// ---- charting helpers
+function niceTicks(lo, hi, n = 5) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
+  for (let v = a; v <= b + 1e-9; v += step) t.push(+v.toFixed(6));
+  return t;
+}
+// x tick times: every 6 local hours, thinned to every 12 when the plot is too narrow to keep labels apart
+function xTicks(x0, x1, plotW) {
+  const step = plotW * 6 / ((x1 - x0) / 36e5) < 52 ? 12 : 6, out = [];
+  for (let t = Math.ceil(x0 / 36e5) * 36e5; t <= x1; t += 36e5) if (hour(t) % step === 0) out.push(t);
+  return out;
+}
+function el(tag, attrs, parent) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function legend(host, items) {
+  host.innerHTML = items.map(i => `<span><i class="${i.cls || ""}" style="${i.cls === "sq" || i.cls === "pt" ? "background" : "border-color"}:${i.color}"></i>${i.name}</span>`).join("");
+}
+const tip = (host) => host.querySelector(".tip") || host.appendChild(Object.assign(document.createElement("div"), { className: "tip" }));
+
+/* cfg: {x0,x1,hours:[ms],series:[{name,color,dash,pts:[[ms,v]],markers}],band:{pts:[[ms,lo,hi]]},ref:{v,label},
+         nightHours, arrows:[{t,dir}], tipFn(ms)->html, ymin,ymax, h, unit} */
+function lineChart(host, cfg) {
+  host.innerHTML = "";
+  const W = Math.max(host.clientWidth, 280), arrows = cfg.arrows ? 22 : 0;
+  const H = (cfg.h || 220) + arrows, m = { l: 36, r: 8, t: 8, b: 24 + arrows };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": cfg.aria }, host);
+  const vals = cfg.series.flatMap(s => s.pts.map(p => p[1])).concat(cfg.band ? cfg.band.pts.flatMap(p => [p[1], p[2]]) : [], cfg.ref ? [cfg.ref.v] : []).filter(v => v != null);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (cfg.ymin != null) lo = Math.min(lo, cfg.ymin);
+  const ticks = niceTicks(lo, hi, 5);
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const sx = t => m.l + (t - cfg.x0) / (cfg.x1 - cfg.x0) * (W - m.l - m.r);
+  const sy = v => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
+  // night bands
+  (cfg.nightRuns || []).forEach(([a, b]) => el("rect", { x: sx(a), y: m.t, width: Math.max(0, sx(b) - sx(a)), height: H - m.t - m.b, fill: css("--night") }, svg));
+  // grid + y labels
+  ticks.forEach(v => {
+    el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), stroke: css("--grid"), "stroke-width": 1 }, svg);
+    const t = el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--ink-2") }, svg); t.textContent = v;
+  });
+  if (cfg.unit) { const t = el("text", { x: 2, y: m.t + 2, "font-size": 11, fill: css("--ink-2") }, svg); t.textContent = ""; }
+  el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css("--axis"), "stroke-width": 1 }, svg);
+  // x ticks
+  xTicks(cfg.x0, cfg.x1, W - m.l - m.r).forEach(t => {
+    const h = hour(t);
+    el("line", { x1: sx(t), x2: sx(t), y1: H - m.b, y2: H - m.b + 4, stroke: css("--axis") }, svg);
+    const tx = el("text", { x: sx(t), y: H - m.b + 16, "text-anchor": "middle", "font-size": 11, fill: css("--ink-2") }, svg);
+    tx.textContent = h === 0 ? DAY.format(t) : hm(t);
+    if (h === 0) tx.setAttribute("font-weight", 650);
+  });
+  // reference line (e.g. 0 C frost)
+  if (cfg.ref && cfg.ref.v >= y0 && cfg.ref.v <= y1) {
+    el("line", { x1: m.l, x2: W - m.r, y1: sy(cfg.ref.v), y2: sy(cfg.ref.v), stroke: css("--ink-2"), "stroke-width": 1, "stroke-dasharray": "2 3" }, svg);
+    const t = el("text", { x: W - m.r - 2, y: sy(cfg.ref.v) - 4, "text-anchor": "end", "font-size": 11, fill: css("--ink-2") }, svg); t.textContent = cfg.ref.label;
+  }
+  // "now" divider
+  if (cfg.now) {
+    el("line", { x1: sx(cfg.now), x2: sx(cfg.now), y1: m.t, y2: H - m.b, stroke: css("--axis"), "stroke-width": 1 }, svg);
+    const t = el("text", { x: sx(cfg.now) + 4, y: m.t + 10, "font-size": 11, fill: css("--ink-2") }, svg); t.textContent = "now";
+  }
+  // spread band
+  if (cfg.band && cfg.band.pts.length) {
+    const up = cfg.band.pts.map(p => `${sx(p[0])},${sy(p[2])}`), dn = cfg.band.pts.slice().reverse().map(p => `${sx(p[0])},${sy(p[1])}`);
+    el("polygon", { points: up.concat(dn).join(" "), fill: css("--band") }, svg);
+  }
+  // series
+  cfg.series.forEach(s => {
+    const pts = s.pts.filter(p => p[1] != null); if (!pts.length) return;
+    if (s.markers) pts.forEach(p => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 3, fill: s.color, stroke: css("--surface"), "stroke-width": 1.5 }, svg));
+    else el("polyline", { points: pts.map(p => `${sx(p[0])},${sy(p[1])}`).join(" "), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": s.dash || "" }, svg);
+  });
+  // direction arrows
+  (cfg.arrows || []).forEach(a => {
+    if (a.dir == null) return;
+    const g = el("g", { transform: `translate(${sx(a.t)},${H - 11}) rotate(${(a.dir + 180) % 360})` }, svg);
+    el("path", { d: "M0,-7 L4,3 L0,0.5 L-4,3 Z", fill: css("--ink-2") }, g);
+  });
+  // hover
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--ink-2"), "stroke-width": 1, visibility: "hidden" }, svg);
+  const tp = tip(host);
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const move = ev => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+    const t = cfg.x0 + (px - m.l) / (W - m.l - m.r) * (cfg.x1 - cfg.x0);
+    let best = null; cfg.hours.forEach(h => { if (best == null || Math.abs(h - t) < Math.abs(best - t)) best = h; });
+    const html = cfg.tipFn(best); if (!html) return;
+    cross.setAttribute("x1", sx(best)); cross.setAttribute("x2", sx(best)); cross.setAttribute("visibility", "visible");
+    tp.innerHTML = html; tp.style.display = "block";
+    const left = sx(best) * (r.width / W), tw = tp.offsetWidth;
+    tp.style.left = Math.min(Math.max(0, left - tw / 2), r.width - tw) + "px"; tp.style.top = "0px";
+  };
+  const leave = () => { cross.setAttribute("visibility", "hidden"); tp.style.display = "none"; };
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move); hit.addEventListener("pointerleave", leave);
+}
+
+function barChart(host, cfg) {
+  host.innerHTML = "";
+  const W = Math.max(host.clientWidth, 280), H = 170, m = { l: 36, r: 8, t: 8, b: 24 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": cfg.aria }, host);
+  const sx = t => m.l + (t - cfg.x0) / (cfg.x1 - cfg.x0) * (W - m.l - m.r);
+  const sy = v => m.t + (1 - v / 100) * (H - m.t - m.b);
+  [0, 25, 50, 75, 100].forEach(v => {
+    el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), stroke: css("--grid") }, svg);
+    const t = el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end", "font-size": 11, fill: css("--ink-2") }, svg); t.textContent = v + "%";
+  });
+  el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css("--axis") }, svg);
+  xTicks(cfg.x0, cfg.x1, W - m.l - m.r).forEach(t => {
+    const h = hour(t);
+    const tx = el("text", { x: sx(t), y: H - m.b + 16, "text-anchor": "middle", "font-size": 11, fill: css("--ink-2") }, svg);
+    tx.textContent = h === 0 ? DAY.format(t) : hm(t); if (h === 0) tx.setAttribute("font-weight", 650);
+  });
+  if (cfg.bars.every(b => b.p < 0.05)) {
+    const t = el("text", { x: (m.l + W - m.r) / 2, y: (m.t + H - m.b) / 2, "text-anchor": "middle", "font-size": 13, fill: css("--ink-2") }, svg);
+    t.textContent = "No rain in the 48-hour forecast";
+  }
+  const tp = tip(host), pitch = (W - m.l - m.r) / ((cfg.x1 - cfg.x0) / (3 * 36e5)), bw = Math.max(3, pitch - 2);
+  cfg.bars.forEach(b => {
+    const x = sx(b.t) + 1, h = (H - m.b) - sy(b.p * 100), r = Math.min(4, bw / 2, h);
+    if (h > 0.5) el("path", { d: `M${x},${H - m.b} v${-(h - r)} a${r},${r} 0 0 1 ${r},${-r} h${bw - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r} Z`, fill: css("--s1") }, svg);
+    const hit = el("rect", { x: x - 1, y: m.t, width: bw + 2, height: H - m.t - m.b, fill: "transparent" }, svg);
+    const show = () => { tp.innerHTML = b.tip; tp.style.display = "block"; const r_ = svg.getBoundingClientRect(), tw = tp.offsetWidth;
+      tp.style.left = Math.min(Math.max(0, (x + bw / 2) * (r_.width / W) - tw / 2), r_.width - tw) + "px"; tp.style.top = "0px"; };
+    hit.addEventListener("pointerenter", show); hit.addEventListener("pointerdown", show); hit.addEventListener("pointerleave", () => tp.style.display = "none");
+  });
+}
+
+// ---- data
+let L = null, S = null;
+const cleanJSON = u => fetch(u + "?t=" + Date.now()).then(r => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); });
+
+async function init() {
+  try { [L, S] = await Promise.all([cleanJSON("data/latest.json"), cleanJSON("data/scorecard.json").catch(() => ({ rows: [], skill: [] }))]); }
+  catch (e) { $("updated").textContent = "No forecast published yet. The first run of the GitHub Action creates it."; return; }
+  // re-render only when the width changes: mobile URL-bar show/hide fires resize and would wipe an open tooltip
+  render(); let t, w = innerWidth;
+  addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; clearTimeout(t); t = setTimeout(render, 150); });
+}
+
+function render() {
+  const H = L.hourly.map(h => ({ ...h, ms: Date.parse(h.t) }));
+  const gen = Date.parse(L.generated_at), age = (Date.now() - gen) / 36e5;
+  $("title").textContent = L.location.name;
+  $("updated").textContent = `Updated ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
+  $("banner").innerHTML = age > 3 ? `<div class="banner warn">▲ This forecast is ${age.toFixed(0)} hours old. The hourly update may have failed — check the Actions tab on GitHub.</div>` : "";
+  const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
+  if (!anyCorr) $("banner").innerHTML += `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
+
+  tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
+  $("foot").textContent = "Free data: Open-Meteo models + Weather Underground stations. Corrections are statistical and re-scored every run.";
+}
+
+function windows(H, test) {
+  const out = []; let cur = null;
+  H.forEach(h => { if (test(h)) { if (!cur) cur = { a: h.ms, b: h.ms }; else cur.b = h.ms; } else if (cur) { out.push(cur); cur = null; } });
+  if (cur) out.push(cur); return out;
+}
+
+function tiles(H) {
+  const lo = H.reduce((a, b) => b.temp < a.temp ? b : a), hiG = H.reduce((a, b) => (b.gust ?? 0) > (a.gust ?? 0) ? b : a);
+  const wet = H.reduce((a, b) => (b.p_rain ?? 0) > (a.p_rain ?? 0) ? b : a), mm = H.reduce((s, h) => s + (h.rain_mm || 0), 0);
+  const f2 = H.filter(h => h.frost === 2).length, f1 = H.filter(h => h.frost === 1).length;
+  const fw = windows(H, h => h.frost >= 1)[0];
+  let st;
+  if (f2) st = `<span class="status"><span class="dot" style="background:var(--crit)"></span>Frost likely: ${f2} h at or below 0°</span>`;
+  else if (f1) st = `<span class="status"><span class="dot" style="background:var(--warn)"></span>Ground frost possible: ${f1} h</span>`;
+  else st = `<span class="status"><span class="dot" style="background:var(--good)"></span>No frost expected</span>`;
+  const diff = lo.temp_raw != null ? lo.temp - lo.temp_raw : null;
+  $("tiles").innerHTML = `
+    <div class="tile"><div class="lbl">Lowest temp, 48 h</div><div class="big">${fmt(lo.temp, 1)}°</div>
+      <div class="note">${full(lo.ms)}${diff != null && Math.abs(diff) >= 0.3 ? ` · models say ${fmt(lo.temp_raw, 1)}°` : ""}</div></div>
+    <div class="tile"><div class="lbl">Frost</div>${st}
+      <div class="note">${fw ? full(fw.a) + (fw.b > fw.a ? " to " + hm(fw.b) : "") : "Air at or below 2.5° with light wind counts as possible"}</div></div>
+    <div class="tile"><div class="lbl">Strongest gust</div><div class="big">${fmt(hiG.gust)} <span style="font-size:14px;font-weight:500">km/h</span></div>
+      <div class="note">${full(hiG.ms)} · from ${compass(hiG.wdir)}</div></div>
+    <div class="tile"><div class="lbl">Rain</div><div class="big">${fmt((wet.p_rain ?? 0) * 100)}%</div>
+      <div class="note">peak chance ${full(wet.ms)} · ~${fmt(mm, 1)} mm total (raw)</div></div>`;
+}
+
+function nightRuns(x0, x1) {
+  const runs = []; let a = null;
+  for (let t = Math.floor(x0 / 36e5) * 36e5; t <= x1; t += 36e5) {
+    const n = sunEl(t, L.location.lat, L.location.lon) < 0;
+    if (n && a == null) a = t; if (!n && a != null) { runs.push([Math.max(a, x0), t]); a = null; }
+  }
+  if (a != null) runs.push([Math.max(a, x0), x1]); return runs;
+}
+
+function obsAvg(key) {
+  const by = {};
+  Object.values(L.recent_obs).forEach(arr => arr.forEach(o => { if (o[key] != null) (by[o.t] = by[o.t] || []).push(o[key]); }));
+  return Object.entries(by).map(([t, v]) => [Date.parse(t), v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => a[0] - b[0]);
+}
+
+function charts(H) {
+  const now = Date.parse(L.issue_time), x1 = H[H.length - 1].ms, x0 = now - 24 * 36e5;
+  const nr = nightRuns(x0, x1), hours = H.map(h => h.ms), byMs = Object.fromEntries(H.map(h => [h.ms, h]));
+  const ot = obsAvg("temp").filter(p => p[0] >= x0), ow = obsAvg("wind").filter(p => p[0] >= x0);
+  const hasObs = ot.length > 0;
+
+  legend($("lg-temp"), [{ name: "Corrected", color: css("--s1") }, { name: "Raw model blend", color: css("--s2"), cls: "dash" }, { name: "Model spread", color: css("--band"), cls: "sq" }].concat(hasObs ? [{ name: "Station average (observed)", color: css("--s3"), cls: "pt" }] : []));
+  lineChart($("ch-temp"), { x0, x1, now, hours, nightRuns: nr, aria: "Temperature forecast, corrected and raw, next 48 hours",
+    series: [{ name: "Raw", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.temp_raw]) }, { name: "Corrected", color: css("--s1"), pts: H.map(h => [h.ms, h.temp]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ot }],
+    band: { pts: H.filter(h => h.temp_sd != null).map(h => [h.ms, h.temp_raw - h.temp_sd, h.temp_raw + h.temp_sd]) },
+    ref: { v: 0, label: "0° frost" },
+    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>Corrected ${fmt(h.temp, 1)}°<br>Raw ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})<br>Cloud ${fmt(h.cloud)}%`; } });
+
+  legend($("lg-wind"), [{ name: "Wind", color: css("--s1") }, { name: "Gust", color: css("--s2") }].concat(ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
+  lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust forecast, next 48 hours",
+    series: [{ name: "Gust", color: css("--s2"), pts: H.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: H.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }],
+    arrows: H.filter((h, i) => i % 3 === 0).map(h => ({ t: h.ms, dir: h.wdir })),
+    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}`; } });
+
+  legend($("lg-rain"), [{ name: "Chance of rain", color: css("--s1"), cls: "sq" }]);
+  const bars = []; for (let i = 0; i < H.length; i += 3) {
+    const g = H.slice(i, i + 3), p = Math.max(...g.map(h => h.p_rain ?? 0)), mm = g.reduce((s, h) => s + (h.rain_mm || 0), 0);
+    bars.push({ t: g[0].ms - 36e5 * 0, p, tip: `<b>${full(g[0].ms)} – ${hm(g[g.length - 1].ms)}</b><br>${fmt(p * 100)}% chance<br>~${fmt(mm, 1)} mm (raw)` });
+  }
+  barChart($("ch-rain"), { x0: H[0].ms, x1: H[H.length - 1].ms + 36e5, bars, aria: "Chance of rain in 3-hour windows" });
+}
+
+function obsNow() {
+  const rows = Object.entries(L.recent_obs).map(([st, arr]) => {
+    const o = arr.filter(x => x.temp != null).slice(-1)[0]; if (!o) return `<div><b>${st}</b> <span>no recent data</span></div>`;
+    const age = (Date.now() - Date.parse(o.t)) / 36e5;
+    return `<div><b>${st}</b> ${fmt(o.temp, 1)}° · ${fmt(o.wind)} km/h ${compass(o.wdir)} (gust ${fmt(o.gust)}) <span>· ${age < 1.5 ? "just now" : age.toFixed(0) + " h ago"}</span></div>`;
+  });
+  $("obs").innerHTML = rows.length ? rows.join("") : `<span>No station observations yet. Add the WU_API_KEY secret to turn on local corrections.</span>`;
+}
+
+function table(H) {
+  const rows = H.filter((h, i) => i % 3 === 2);
+  $("tbl").innerHTML = `<table><thead><tr><th>Time</th><th>Temp</th><th>Raw</th><th>Wind</th><th>Gust</th><th>Rain</th></tr></thead><tbody>` +
+    rows.map(h => `<tr><td>${full(h.ms)}</td><td>${fmt(h.temp, 1)}°${h.frost === 2 ? " ❄" : h.frost === 1 ? " ·" : ""}</td><td>${fmt(h.temp_raw, 1)}°</td><td>${fmt(h.wind)} ${compass(h.wdir)}</td><td>${fmt(h.gust)}</td><td>${fmt((h.p_rain ?? 0) * 100)}%</td></tr>`).join("") + `</tbody></table>`;
+}
+
+const METHOD_LABEL = { ecmwf: "ECMWF", icon: "ICON", gfs: "GFS", blend: "Raw blend", corrected: "Corrected", persistence: "Persist." };
+const ORDER = ["ecmwf", "icon", "gfs", "blend", "corrected", "persistence"];
+function scoreboard() {
+  const sel = $("bucket"), buckets = ["all", "1-12h", "13-24h", "25-36h", "37-48h"];
+  if (!sel.options.length) { buckets.forEach(b => sel.add(new Option(b === "all" ? "All lead times" : b, b))); sel.onchange = scoreboard; }
+  const b = sel.value || "all", rows = (S.rows || []).filter(r => r.bucket === b);
+  $("sc-sub").textContent = S.issues ? `${S.issues} forecast snapshots scored (${S.first_issue?.slice(0, 10)} to ${S.last_issue?.slice(0, 10)}). Lower is better, green is best in row.` : "";
+  if (!rows.length) { $("score").innerHTML = `<p class="small">No scored forecasts yet. A forecast is scored once its hours have passed and station observations exist, so the first results appear about a day after the first run.</p>`; $("skill").textContent = ""; return; }
+  const get = (v, m, k) => (rows.find(r => r.var === v && r.method === m) || {})[k];
+  const spec = [["temp", "Temp error °C", "mae", 2, "min"], ["temp_ccn", "Temp, clear calm nights °C", "mae", 2, "min"], ["wind", "Wind error km/h", "mae", 1, "min"], ["gust", "Gust error km/h", "mae", 1, "min"], ["wdir", "Wind direction error °", "mae", 0, "min"], ["rain", "Rain (Brier score)", "brier", 3, "min"], ["frost", "Frost hit rate", "pod", 2, "max"]];
+  let html = `<table><thead><tr><th></th>${ORDER.map(m => `<th>${METHOD_LABEL[m]}</th>`).join("")}</tr></thead><tbody>`;
+  spec.forEach(([v, label, k, d, dir]) => {
+    const vals = ORDER.map(m => get(v, m, k)); if (vals.every(x => x == null)) return;
+    const ok = vals.filter(x => x != null), best = dir === "min" ? Math.min(...ok) : Math.max(...ok);
+    html += `<tr><td>${label}</td>${vals.map(x => `<td class="${x != null && x === best ? "best" : ""}">${x == null ? "–" : x.toFixed(d)}</td>`).join("")}</tr>`;
+  });
+  $("score").innerHTML = html + "</tbody></table>";
+  const sk = (S.skill || []).filter(s => s.bucket === b), name = { temp: "temperature", temp_ccn: "clear calm night temperature", wind: "wind", gust: "gusts", wdir: "direction", rain: "rain" };
+  $("skill").textContent = sk.length ? "Correction vs raw blend: " + sk.map(s => `${name[s.var]} ${s.improvement_pct >= 0 ? "▲ " : "▼ "}${Math.abs(s.improvement_pct).toFixed(0)}% ${s.improvement_pct >= 0 ? "better" : "worse"}`).join(" · ") + ". If a correction stays worse than the raw blend, it is not earning its keep." : "";
+}
+
+function local() {
+  const parts = Object.entries(L.stations).map(([st, s]) => {
+    if (!s.wind_ratio_by_sector_day) return `<p class="small"><b>${st}</b>: ${s.n_train} matched hours so far, not enough to learn local wind yet.</p>`;
+    const rows = Object.keys(s.wind_ratio_by_sector_day).map(k => `<tr><td>${k}</td><td>×${s.wind_ratio_by_sector_day[k].toFixed(2)}</td><td>×${s.wind_ratio_by_sector_night[k].toFixed(2)}</td><td>×${(s.gust_ratio_by_sector_day || {})[k]?.toFixed(2) ?? "–"}</td><td>×${(s.gust_ratio_by_sector_night || {})[k]?.toFixed(2) ?? "–"}</td></tr>`).join("");
+    return `<p class="small"><b>${st}</b> · ${s.n_train} matched hours${s.temp_mean_adjustment != null ? ` · average temperature adjustment ${s.temp_mean_adjustment > 0 ? "+" : ""}${s.temp_mean_adjustment}°` : ""}</p>
+      <table><thead><tr><th>Wind from</th><th>Wind day</th><th>Wind night</th><th>Gust day</th><th>Gust night</th></tr></thead><tbody>${rows}</tbody></table>`;
+  });
+  $("local").innerHTML = `<p class="small">How much stronger (×1.3) or weaker (×0.7) the wind at the stations is than the model for each wind direction. This is the valley's fingerprint.</p>` + parts.join("");
+}
+init();
+</script>
+</body>
+</html>

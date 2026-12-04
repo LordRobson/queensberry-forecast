@@ -1,0 +1,112 @@
+"""Weather Underground PWS observations (api.weather.com, hourly history, metric units).
+
+The API needs a key (WU_API_KEY). It is free for people who own / register a station.
+"""
+import os
+import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import requests
+
+from . import config as C
+from .store import utc
+
+URL = "https://api.weather.com/v2/pws/history/hourly"
+OBS_COLS = ["temp", "dew", "rh", "wind", "gust", "wdir", "precip"]
+
+
+class WUError(RuntimeError):
+    pass
+
+
+def parse_hourly(js, precip_mode=None):
+    """WU JSON -> frame indexed by hour (UTC) with OBS_COLS.
+
+    Timestamps are rounded to the nearest hour, so an observation ending 08:59 labels hour 09:00.
+    That matches Open-Meteo's 'preceding hour' convention for gusts and rain.
+    precip_mode: 'hourly', 'cumulative' (daily running total) or None to auto-detect.
+    """
+    rows = []
+    for o in js.get("observations", []) or []:
+        m = o.get("metric") or {}
+        rows.append({
+            "time_utc": pd.Timestamp(o["obsTimeUtc"]).round("h"),
+            "temp": m.get("tempAvg"),
+            "dew": m.get("dewptAvg"),
+            "rh": o.get("humidityAvg"),
+            "wind": m.get("windspeedAvg"),
+            "gust": m.get("windgustHigh"),
+            "wdir": o.get("winddirAvg"),
+            "precip": m.get("precipTotal"),
+        })
+    if not rows:
+        return pd.DataFrame(columns=OBS_COLS).rename_axis("time_utc")
+    df = pd.DataFrame(rows)
+    df["time_utc"] = utc(df["time_utc"])
+    df = df.drop_duplicates("time_utc", keep="last").set_index("time_utc").sort_index()
+    df = df.apply(pd.to_numeric, errors="coerce")
+    df["precip"] = _fix_precip(df["precip"], precip_mode)
+    return df[OBS_COLS]
+
+
+def _fix_precip(s, mode=None):
+    """precipTotal might be hourly or a running daily total. Detect and convert to hourly mm."""
+    s = s.fillna(0.0)
+    mode = mode or os.environ.get("WU_PRECIP_MODE") or None
+    days = s.index.tz_convert(C.TZ).date
+    groups = [g for _, g in s.groupby(days)]
+    if mode is None:
+        wet_days = [g for g in groups if len(g) >= 6 and g.max() > 0]
+        mode = "cumulative" if wet_days and all(g.is_monotonic_increasing for g in wet_days) else "hourly"
+    if mode == "hourly":
+        return s
+    parts = []
+    for g in groups:
+        d = g.diff()
+        d.iloc[0] = g.iloc[0]
+        parts.append(d.clip(lower=0))
+    return pd.concat(parts)
+
+
+def fetch_day(station, day, key):
+    params = {"stationId": station, "format": "json", "units": "m", "numericPrecision": "decimal",
+              "date": day.strftime("%Y%m%d"), "apiKey": key}
+    last = None
+    for i in range(3):
+        try:
+            r = requests.get(URL, params=params, timeout=30)
+        except requests.RequestException as e:
+            last = e
+            time.sleep(2 * (i + 1))
+            continue
+        if r.status_code == 204:
+            return {"observations": []}
+        if r.status_code in (401, 403):
+            raise WUError(f"WU rejected the API key ({r.status_code}); check the WU_API_KEY secret")
+        if r.status_code == 200:
+            return r.json()
+        last = WUError(f"WU {r.status_code}: {r.text[:200]}")
+        time.sleep(2 * (i + 1))
+    raise WUError(f"WU request failed for {station} {day}: {last}")
+
+
+def recent(station, key, days=2, today=None):
+    """Hourly obs for the last `days` local days (today included), as a long frame with a station column."""
+    today = today or datetime.now(ZoneInfo(C.TZ)).date()
+    frames = []
+    for n in range(days):
+        day = today - timedelta(days=n)
+        frames.append(parse_hourly(fetch_day(station, day, key)))
+        time.sleep(0.3)
+    df = pd.concat([f for f in frames if len(f)]) if any(len(f) for f in frames) else pd.DataFrame(columns=OBS_COLS)
+    if len(df) == 0:
+        return pd.DataFrame(columns=["time_utc", "station"] + OBS_COLS)
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    df.insert(0, "station", station)
+    return df.reset_index()
+
+
+def key_from_env():
+    return os.environ.get("WU_API_KEY", "").strip() or None

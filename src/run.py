@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from . import alerts, openmeteo, store, verify, wu
+from . import alerts, narrative, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
 OBS_LOG = C.DATA / "obs_log.csv"
@@ -102,6 +102,12 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs):
         "hourly": hourly,
         "recent_obs": recent,
     }
+    try:
+        corrected = any(v.get("active") for v in latest["stations"].values())
+        latest["narrative"] = narrative.build(hourly, corrected=corrected)
+    except Exception as e:                      # the story is a nicety, never let it stop the forecast
+        log(f"narrative failed: {e!r}")
+        latest["narrative"] = {}
     (C.SITE / "data" / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
     shutil.copy(C.STATIC / "index.html", C.SITE / "index.html")
 

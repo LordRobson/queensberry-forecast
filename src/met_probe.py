@@ -26,7 +26,10 @@ def get(path, **params):
                      headers={"Authorization": f"Bearer {os.environ['MET_API_KEY']}"})
     print(f"GET {path} {params or ''} -> HTTP {r.status_code}")
     try:
-        return r.status_code, r.json()
+        body = r.json()
+        if r.status_code >= 400:   # error bodies carry no observation data: show them in full
+            print("error body:", json.dumps(body)[:800])
+        return r.status_code, body
     except ValueError:
         print("non-JSON body, first 200 chars:", r.text[:200])
         return r.status_code, None
@@ -47,9 +50,13 @@ def main():
         for k, v in (j.items() if isinstance(j, dict) else []):
             if isinstance(v, list):
                 print(f"history list '{k}': {len(v)} rows (1-minute data expected ~180)")
-    code, j = get("/stations", q="Queensberry")
+    code, j = get("/stations")
     if j is not None:
-        print("station search shape:", json.dumps(shape(j), indent=1)[:2000])
+        print("station list shape:", json.dumps(shape(j), indent=1)[:2500])
+        rows = j.get("stations", []) if isinstance(j, dict) else j
+        print(f"{len(rows)} stations in catalogue (id | name | other scalar fields):")
+        for st in rows:   # catalogue entries only (names, ids, locations), never observations
+            print(" | ".join(f"{k}={v}" for k, v in st.items() if not isinstance(v, (dict, list)))[:200])
 
 
 if __name__ == "__main__":

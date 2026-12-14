@@ -10,7 +10,7 @@ import sys
 import requests
 
 BASE = "https://test.api.observations.metservice.com/weather-stations/v2"
-STATION = os.environ.get("MET_STATION", "1000027242")
+STATION = os.environ.get("MET_STATION", "NZTHE")
 
 
 def shape(x, depth=0):

@@ -13,6 +13,14 @@ RNG = np.random.default_rng(7)
 
 
 @pytest.fixture(autouse=True)
+def wu_mode(monkeypatch):
+    """These tests exercise the corrected-forecast pipeline with the Weather Underground adapter and two stations."""
+    monkeypatch.setattr(C, "OBS_SOURCE", "wu")
+    monkeypatch.setattr(C, "STATIONS", {"ICROMW58": {"weight": 1.0}, "ICROMW76": {"weight": 1.0}})
+    monkeypatch.setattr(C, "APPLY_CORRECTIONS", True)
+
+
+@pytest.fixture(autouse=True)
 def no_live_feed(monkeypatch):
     """Tests never touch the network; the warnings feed is stubbed unless a test installs its own."""
     from src import alerts

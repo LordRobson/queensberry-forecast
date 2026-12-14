@@ -338,7 +338,8 @@ function render() {
   $("banner").innerHTML = age > 3 ? `<div class="banner warn">▲ This forecast is ${age.toFixed(0)} hours old. The hourly update may have failed — check the Actions tab on GitHub.</div>` : "";
   const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
   const noObs = Object.values(L.stations).every(s => !s.n_train);
-  if (!anyCorr) $("banner").innerHTML += noObs
+  if (L.obs_test) $("banner").innerHTML += `<div class="banner">Test mode: readings from MetService station ${esc(L.obs_test.station)} are being logged privately and scored against the forecast to prove the plumbing works. That station is about 50 km away, so it does <b>not</b> adjust this forecast, and the accuracy table below shows how the models matched that station, not your property. Source: MetService.</div>`;
+  else if (!anyCorr) $("banner").innerHTML += noObs
     ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
     : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
 
@@ -427,7 +428,7 @@ function obsNow() {
     const age = (Date.now() - Date.parse(o.t)) / 36e5;
     return `<div><b>${st}</b> ${fmt(o.temp, 1)}° · ${fmt(o.wind)} km/h ${compass(o.wdir)} (gust ${fmt(o.gust)}) <span>· ${age < 1.5 ? "just now" : age.toFixed(0) + " h ago"}</span></div>`;
   });
-  $("obs").innerHTML = rows.length ? rows.join("") : `<span>No local station observations connected yet.</span>`;
+  $("obs").innerHTML = rows.length ? rows.join("") : `<span>${L.obs_test ? "Station readings are used for scoring only and aren't shown here." : "No local station observations connected yet."}</span>`;
 }
 
 function table(H) {

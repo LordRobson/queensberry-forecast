@@ -12,12 +12,16 @@ TZ = "Pacific/Auckland"
 # Elevation (metres) is the real property elevation, which Open-Meteo uses to adjust temperature.
 LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.80, "lon": 169.31, "elev": 500}
 
-# Weather Underground personal weather stations used as ground truth.
-# Each gets its own bias correction; the Queensberry forecast is the weighted mean of them.
+# Observation stations used as ground truth. Each gets its own bias correction; the Queensberry forecast is the
+# weighted mean of them. OBS_SOURCE picks the adapter: "metservice" (MetService Weather Stations API, key MET_API_KEY)
+# or "wu" (Weather Underground, key WU_API_KEY).
+OBS_SOURCE = "metservice"
 STATIONS = {
-    "ICROMW58": {"weight": 1.0},
-    "ICROMW76": {"weight": 1.0},
+    "NZTHE": {"weight": 1.0},     # Tara Hills (MetService beta). TEMPORARY: ~50 km away, used only to test the plumbing.
 }
+# While False, observations are logged and scored but never used to adjust the forecast. Turn on only when STATIONS
+# holds a station that is genuinely representative of the property.
+APPLY_CORRECTIONS = False
 
 # Free global models on Open-Meteo: short name -> Open-Meteo model id
 MODELS = {"ecmwf": "ecmwf_ifs025", "icon": "icon_global", "gfs": "gfs_global"}

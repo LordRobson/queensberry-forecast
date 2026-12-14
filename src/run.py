@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
-from . import alerts, narrative, openmeteo, store, verify, wu
+from . import alerts, metservice, narrative, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
 OBS_LOG = C.DATA / "obs_log.csv"
@@ -21,13 +21,20 @@ def log(msg):
 
 
 def ingest_obs():
-    key = wu.key_from_env()
+    src = metservice if C.OBS_SOURCE == "metservice" else wu
+    key = src.key_from_env()
     if not key:
-        log("WU_API_KEY not set: skipping observation ingest (forecasts stay uncorrected).")
+        log(f"{'MET_API_KEY' if src is metservice else 'WU_API_KEY'} not set: skipping observation ingest (forecasts stay uncorrected).")
         return
+    have = store.read(OBS_LOG, ["time_utc"])
     for st in C.STATIONS:
         try:
-            new = wu.recent(st, key)
+            if src is metservice:
+                # the API keeps 60 days: rebuild from scratch if our private log is empty, otherwise top up
+                known = len(have[have["station"] == st]) if len(have) else 0
+                new = metservice.recent(st, key, days=2 if known else 60)
+            else:
+                new = wu.recent(st, key)
             store.append(OBS_LOG, new, ["time_utc", "station"], ["time_utc"])
             log(f"{st}: {len(new)} hourly obs fetched")
         except Exception as e:  # one bad station must not stop the run
@@ -87,7 +94,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs):
                              "gust": r(per_station[s].loc[t, "gust"])} for s in per_station},
         })
     recent = {}
-    if len(obs):
+    if len(obs) and C.OBS_SOURCE != "metservice":   # MetService terms: raw observations are never republished
         cutoff = now - pd.Timedelta(hours=36)
         for st, g in obs[obs["time_utc"] >= cutoff].groupby("station"):
             recent[st] = [{"t": row.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(row.temp), "wind": r(row.wind),
@@ -101,6 +108,8 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs):
         "stations": {s: {"weight": C.STATIONS[s]["weight"], **correctors[s].summary()} for s in per_station},
         "hourly": hourly,
         "recent_obs": recent,
+        # test mode: observations from a far-away station are logged and scored but never adjust the forecast
+        "obs_test": {"station": list(C.STATIONS)[0], "source": C.OBS_SOURCE} if not C.APPLY_CORRECTIONS and len(obs) else None,
     }
     try:
         corrected = any(v.get("active") for v in latest["stations"].values())
@@ -167,7 +176,7 @@ def main():
     per_station, correctors = {}, {}
     for st in C.STATIONS:
         obs_st = obs[obs["station"] == st] if len(obs) else pd.DataFrame()
-        cor = Corrector().fit(training_frame(obs_st, hist, now))
+        cor = Corrector().fit(training_frame(obs_st, hist, now)) if C.APPLY_CORRECTIONS else Corrector()
         per_station[st] = cor.apply(blend)
         correctors[st] = cor
         log(f"{st}: trained on {cor.n_train} hours, active: {sorted(cor.p) or 'none (raw passthrough)'}")

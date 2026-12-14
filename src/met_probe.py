@@ -57,6 +57,8 @@ def main():
         for k, v in (j.items() if isinstance(j, dict) else []):
             if isinstance(v, list):
                 print(f"history list '{k}': {len(v)} rows (1-minute data expected ~180)")
+    for cand in os.environ.get("MET_CANDIDATES", "NZWFA,NZWFX,NZWKA,NZWNK").split(","):   # guessed Wanaka IDs: status only
+        get(f"/stations/{cand}/observations/latest")
     code, j = get("/stations")
     if j is not None:
         print("station list shape:", json.dumps(shape(j), indent=1)[:2500])

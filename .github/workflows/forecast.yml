@@ -31,9 +31,20 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # MetService data must not be republished, so the observation log lives in the (private) Actions cache, not in git.
+      # Each run saves a new cache entry and restores the newest one; GitHub evicts old ones. If the cache is ever lost,
+      # the next run rebuilds it from the API's 60-day history.
+      - name: Restore private observation log
+        uses: actions/cache@v4
+        with:
+          path: data/obs_log.csv
+          key: obs-log-${{ github.run_id }}
+          restore-keys: obs-log-
+
       - name: Fetch, correct, log, verify, build dashboard
         env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
+          MET_API_KEY: ${{ secrets.MET_API_KEY }}
         # Up to three attempts: a short network blip reaching Open-Meteo should not fail the whole run.
         run: |
           python -m src.run || { echo "attempt 1 failed, retrying in 60s"; sleep 60; python -m src.run; } \

@@ -18,11 +18,10 @@ LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.80, "lon": 169.31, "elev":
 OBS_SOURCE = "metservice"
 STATIONS = {
     "NZCLX": {"weight": 1.0},     # Cluden Hill (WMO 93822), 445 m, ~15 km east of the forecast point
-    "NZWFA": {"weight": 1.0},     # Wanaka AWS, 348 m, ~10 km north-west of the forecast point
 }
-# While False, observations are logged and scored but never used to adjust the forecast. Turn on only when you are
-# happy that these stations are representative of the property.
-APPLY_CORRECTIONS = False
+# While False, observations are logged and scored but never used to adjust the forecast.
+# On from 2026-12-17 using Cluden Hill only (closest match in altitude); Wanaka AWS (NZWFA, 348 m, lakeside) was left out.
+APPLY_CORRECTIONS = True
 
 # Free global models on Open-Meteo: short name -> Open-Meteo model id
 MODELS = {"ecmwf": "ecmwf_ifs025", "icon": "icon_global", "gfs": "gfs_global"}

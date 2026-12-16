@@ -109,6 +109,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs):
         "hourly": hourly,
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
+        "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)
         "obs_test": {"stations": list(C.STATIONS), "source": C.OBS_SOURCE} if not C.APPLY_CORRECTIONS and len(obs) else None,
     }
     try:

@@ -428,7 +428,7 @@ function obsNow() {
     const age = (Date.now() - Date.parse(o.t)) / 36e5;
     return `<div><b>${st}</b> ${fmt(o.temp, 1)}° · ${fmt(o.wind)} km/h ${compass(o.wdir)} (gust ${fmt(o.gust)}) <span>· ${age < 1.5 ? "just now" : age.toFixed(0) + " h ago"}</span></div>`;
   });
-  $("obs").innerHTML = rows.length ? rows.join("") : `<span>${L.obs_test ? "Station readings are used for scoring only and aren't shown here." : "No local station observations connected yet."}</span>`;
+  $("obs").innerHTML = rows.length ? rows.join("") : `<span>${L.obs_private ? "Station readings are used to adjust and score the forecast but aren't shown here (MetService data, source: MetService)." : "No local station observations connected yet."}</span>`;
 }
 
 function table(H) {

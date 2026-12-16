@@ -9,6 +9,7 @@ Terms: MetService data must not be republished, so the observation log is kept o
 """
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import numpy as np
@@ -96,13 +97,11 @@ def to_hourly(rows, now=None):
 def recent(station, key, days=2, now=None):
     """Hourly obs for the last `days` days as a long frame with a station column (empty frame if nothing)."""
     now = (now or pd.Timestamp.now(tz="UTC")).floor("min")
-    frames, end = [], now
-    for _ in range(int(np.ceil(days))):
-        start = end - timedelta(hours=24)
-        frames.append(pd.DataFrame(fetch_minutes(station, key, start, end)))
-        end = start
-        time.sleep(0.2)
-    rows = [x for f in frames for x in f.to_dict("records")]
+    spans = [(now - timedelta(hours=24 * (i + 1)), now - timedelta(hours=24 * i)) for i in range(int(np.ceil(days)))]
+    # a 60-day rebuild is 60 slow requests: run a few at a time (each worker still retries on its own)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(lambda se: fetch_minutes(station, key, *se), spans))
+    rows = [x for r in results for x in r]
     h = to_hourly(rows)
     if len(h) == 0:
         return pd.DataFrame(columns=["time_utc", "station"] + OBS_COLS)

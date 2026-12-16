@@ -17,10 +17,11 @@ LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.80, "lon": 169.31, "elev":
 # or "wu" (Weather Underground, key WU_API_KEY).
 OBS_SOURCE = "metservice"
 STATIONS = {
-    "NZTHE": {"weight": 1.0},     # Tara Hills (MetService beta). TEMPORARY: ~50 km away, used only to test the plumbing.
+    "NZCLX": {"weight": 1.0},     # Cluden Hill (WMO 93822), 445 m, ~15 km east of the forecast point
+    "NZWFA": {"weight": 1.0},     # Wanaka AWS, 348 m, ~10 km north-west of the forecast point
 }
-# While False, observations are logged and scored but never used to adjust the forecast. Turn on only when STATIONS
-# holds a station that is genuinely representative of the property.
+# While False, observations are logged and scored but never used to adjust the forecast. Turn on only when you are
+# happy that these stations are representative of the property.
 APPLY_CORRECTIONS = False
 
 # Free global models on Open-Meteo: short name -> Open-Meteo model id

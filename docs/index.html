@@ -272,7 +272,7 @@ function barChart(host, cfg) {
     const tx = el("text", { x: sx(t), y: H - m.b + 16, "text-anchor": "middle", "font-size": 11, fill: css("--ink-2") }, svg);
     tx.textContent = h === 0 ? DAY.format(t) : hm(t); if (h === 0) tx.setAttribute("font-weight", 650);
   });
-  if (cfg.bars.every(b => b.p < 0.05)) {
+  if (cfg.bars.every(b => b.p < 0.05 && (b.p0 || 0) < 0.05)) {
     const t = el("text", { x: (m.l + W - m.r) / 2, y: (m.t + H - m.b) / 2, "text-anchor": "middle", "font-size": 13, fill: css("--ink-2") }, svg);
     t.textContent = "No rain in the 48-hour forecast";
   }
@@ -280,6 +280,10 @@ function barChart(host, cfg) {
   cfg.bars.forEach(b => {
     const x = sx(b.t) + 1, h = (H - m.b) - sy(b.p * 100), r = Math.min(4, bw / 2, h);
     if (h > 0.5) el("path", { d: `M${x},${H - m.b} v${-(h - r)} a${r},${r} 0 0 1 ${r},${-r} h${bw - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r} Z`, fill: css("--s1") }, svg);
+    if (b.p0 != null && b.p0 > 0.005) {   // raw-model chance as a dashed outline over the corrected bar
+      const y0 = sy(b.p0 * 100);
+      el("rect", { x: x + 0.75, y: y0, width: Math.max(1, bw - 1.5), height: H - m.b - y0, fill: "none", stroke: css("--s2"), "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+    }
     const hit = el("rect", { x: x - 1, y: m.t, width: bw + 2, height: H - m.t - m.b, fill: "transparent" }, svg);
     const show = () => { tp.innerHTML = b.tip; tp.style.display = "block"; const r_ = svg.getBoundingClientRect(), tw = tp.offsetWidth;
       tp.style.left = Math.min(Math.max(0, (x + bw / 2) * (r_.width / W) - tw / 2), r_.width - tw) + "px"; tp.style.top = "0px"; };
@@ -408,16 +412,16 @@ function charts(H) {
     ref: { v: 0, label: "0° frost" },
     tipFn: t => { const h = byMs[t]; return h && (corr ? `<b>${full(t)}</b><br>Corrected ${fmt(h.temp, 1)}°<br>Raw ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})<br>Cloud ${fmt(h.cloud)}%` : `<b>${full(t)}</b><br>${fmt(h.temp, 1)}° (±${fmt(h.temp_sd, 1)} between models)<br>Cloud ${fmt(h.cloud)}%`); } });
 
-  legend($("lg-wind"), [{ name: "Wind", color: css("--s1") }, { name: "Gust", color: css("--s2") }].concat(ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
+  legend($("lg-wind"), [{ name: corr ? "Wind (corrected)" : "Wind", color: css("--s1") }, { name: corr ? "Gust (corrected)" : "Gust", color: css("--s2") }].concat(corr ? [{ name: "Raw wind", color: css("--s1"), cls: "dash" }, { name: "Raw gust", color: css("--s2"), cls: "dash" }] : []).concat(ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
   lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust forecast, next 48 hours",
-    series: [{ name: "Gust", color: css("--s2"), pts: H.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: H.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }],
+    series: (corr ? [{ name: "Raw gust", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.gust_raw]) }, { name: "Raw wind", color: css("--s1"), dash: "5 4", pts: H.map(h => [h.ms, h.wind_raw]) }] : []).concat([{ name: "Gust", color: css("--s2"), pts: H.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: H.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }]),
     arrows: H.filter((h, i) => i % 3 === 0).map(h => ({ t: h.ms, dir: h.wdir })),
-    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}`; } });
+    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>${corr ? "Corrected " : ""}Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}`; } });
 
-  legend($("lg-rain"), [{ name: "Chance of rain", color: css("--s1"), cls: "sq" }]);
+  legend($("lg-rain"), [{ name: corr ? "Chance of rain (corrected)" : "Chance of rain", color: css("--s1"), cls: "sq" }].concat(corr ? [{ name: "Raw models", color: css("--s2"), cls: "dash" }] : []));
   const bars = []; for (let i = 0; i < H.length; i += 3) {
-    const g = H.slice(i, i + 3), p = Math.max(...g.map(h => h.p_rain ?? 0)), mm = g.reduce((s, h) => s + (h.rain_mm || 0), 0);
-    bars.push({ t: g[0].ms - 36e5 * 0, p, tip: `<b>${full(g[0].ms)} – ${hm(g[g.length - 1].ms)}</b><br>${fmt(p * 100)}% chance<br>~${fmt(mm, 1)} mm (raw)` });
+    const g = H.slice(i, i + 3), p = Math.max(...g.map(h => h.p_rain ?? 0)), p0 = Math.max(...g.map(h => h.p_rain_raw ?? 0)), mm = g.reduce((s, h) => s + (h.rain_mm || 0), 0);
+    bars.push({ t: g[0].ms - 36e5 * 0, p, p0: corr ? p0 : null, tip: `<b>${full(g[0].ms)} – ${hm(g[g.length - 1].ms)}</b><br>${fmt(p * 100)}% chance${corr ? ` (raw models ${fmt(p0 * 100)}%)` : ""}<br>~${fmt(mm, 1)} mm (raw)` });
   }
   barChart($("ch-rain"), { x0: H[0].ms, x1: H[H.length - 1].ms + 36e5, bars, aria: "Chance of rain in 3-hour windows" });
 }

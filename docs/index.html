@@ -119,6 +119,8 @@
     <div class="legend" id="lg-wind"></div><div class="chart" id="ch-wind"></div></section>
   <section class="card"><h2>Rain chance</h2><p class="sub">Chance of a wet hour (0.2 mm or more), best 3-hour window.</p>
     <div class="legend" id="lg-rain"></div><div class="chart" id="ch-rain"></div></section>
+  <section class="card"><h2>Cloud cover</h2><p class="sub">Share of sky covered, average of the three models. Clear skies at night make frost more likely.</p>
+    <div class="legend" id="lg-cloud"></div><div class="chart" id="ch-cloud"></div></section>
   <section class="card"><h2>Right now</h2><div class="obs" id="obs"></div></section>
   <section class="card"><details><summary>Table view (every 3 hours)</summary><div class="scroll" id="tbl" style="margin-top:8px"></div></details></section>
   <section class="card"><div class="row"><h2 style="margin:0">How accurate has it been?</h2>
@@ -190,6 +192,7 @@ function lineChart(host, cfg) {
   const vals = cfg.series.flatMap(s => s.pts.map(p => p[1])).concat(cfg.band ? cfg.band.pts.flatMap(p => [p[1], p[2]]) : [], cfg.ref ? [cfg.ref.v] : []).filter(v => v != null);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (cfg.ymin != null) lo = Math.min(lo, cfg.ymin);
+  if (cfg.ymax != null) hi = Math.max(hi, cfg.ymax);
   const ticks = niceTicks(lo, hi, 5);
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
   const sx = t => m.l + (t - cfg.x0) / (cfg.x1 - cfg.x0) * (W - m.l - m.r);
@@ -418,6 +421,11 @@ function charts(H) {
     arrows: H.filter((h, i) => i % 3 === 0).map(h => ({ t: h.ms, dir: h.wdir })),
     tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>${corr ? "Corrected " : ""}Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}`; } });
 
+  legend($("lg-cloud"), [{ name: "Cloud cover (%)", color: css("--s1") }]);
+  lineChart($("ch-cloud"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, ymax: 100, h: 170, aria: "Cloud cover forecast, next 48 hours",
+    series: [{ name: "Cloud", color: css("--s1"), pts: H.filter(h => h.cloud != null).map(h => [h.ms, h.cloud]) }],
+    tipFn: t => { const h = byMs[t]; return h && h.cloud != null && `<b>${full(t)}</b><br>Cloud ${fmt(h.cloud)}% (${h.cloud < 20 ? "clear" : h.cloud < 45 ? "partly cloudy" : h.cloud < 75 ? "mostly cloudy" : "overcast"})`; } });
+
   legend($("lg-rain"), [{ name: corr ? "Chance of rain (corrected)" : "Chance of rain", color: css("--s1"), cls: "sq" }].concat(corr ? [{ name: "Raw models", color: css("--s2"), cls: "dash" }] : []));
   const bars = []; for (let i = 0; i < H.length; i += 3) {
     const g = H.slice(i, i + 3), p = Math.max(...g.map(h => h.p_rain ?? 0)), p0 = Math.max(...g.map(h => h.p_rain_raw ?? 0)), mm = g.reduce((s, h) => s + (h.rain_mm || 0), 0);
@@ -437,8 +445,8 @@ function obsNow() {
 
 function table(H) {
   const rows = H.filter((h, i) => i % 3 === 2);
-  $("tbl").innerHTML = `<table><thead><tr><th>Time</th><th>Temp</th><th>Raw</th><th>Wind</th><th>Gust</th><th>Rain</th></tr></thead><tbody>` +
-    rows.map(h => `<tr><td>${full(h.ms)}</td><td>${fmt(h.temp, 1)}°${h.frost === 2 ? " ❄" : h.frost === 1 ? " ·" : ""}</td><td>${fmt(h.temp_raw, 1)}°</td><td>${fmt(h.wind)} ${compass(h.wdir)}</td><td>${fmt(h.gust)}</td><td>${fmt((h.p_rain ?? 0) * 100)}%</td></tr>`).join("") + `</tbody></table>`;
+  $("tbl").innerHTML = `<table><thead><tr><th>Time</th><th>Temp</th><th>Raw</th><th>Wind</th><th>Gust</th><th>Rain</th><th>Cloud</th></tr></thead><tbody>` +
+    rows.map(h => `<tr><td>${full(h.ms)}</td><td>${fmt(h.temp, 1)}°${h.frost === 2 ? " ❄" : h.frost === 1 ? " ·" : ""}</td><td>${fmt(h.temp_raw, 1)}°</td><td>${fmt(h.wind)} ${compass(h.wdir)}</td><td>${fmt(h.gust)}</td><td>${fmt((h.p_rain ?? 0) * 100)}%</td><td>${h.cloud != null ? fmt(h.cloud) + "%" : "–"}</td></tr>`).join("") + `</tbody></table>`;
 }
 
 const METHOD_LABEL = { ecmwf: "ECMWF", icon: "ICON", gfs: "GFS", blend: "Raw blend", corrected: "Corrected", persistence: "Persist." };

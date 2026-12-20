@@ -26,17 +26,12 @@ def main():
         sys.exit("MET_API_KEY secret is not set.")
     end = datetime.now(timezone.utc).replace(microsecond=0)
     for st in STATIONS:
-        print(f"== {st}")
-        for day in range(3):   # three separate days, to see day/night and gaps
-            e = end - timedelta(hours=24 * day)
-            js = get(f"/stations/{st}/observations", from_date_time=(e - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                     to_date_time=e.strftime("%Y-%m-%dT%H:%M:%SZ"))
-            rows = (js or {}).get("observations", [])
-            print(f" day -{day}: {len(rows)} one-minute rows")
-            for k in SOLAR + OTHER:
-                present = sum(1 for r in rows if r.get(k) is not None)
-                positive = sum(1 for r in rows if (r.get(k) or 0) > 0) if k in SOLAR else None
-                print(f"   {k}: key in rows={any(k in r for r in rows)}, non-null={present}/{len(rows)}" + (f", >0: {positive}" if positive is not None else ""))
+        js = get(f"/stations/{st}/observations", from_date_time=(end - timedelta(minutes=90)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 to_date_time=end.strftime("%Y-%m-%dT%H:%M:%SZ")) or {}
+        rows = js.get("observations", [])
+        wet = sum(1 for r in rows if (r.get("rainfall_1min_sum") or 0) > 0)
+        print(f"{st}: {len(rows)} rows in last 90 min; minutes with any rain recorded: {wet}; any rain in the last 30 min: "
+              f"{any((r.get('rainfall_1min_sum') or 0) > 0 for r in sorted(rows, key=lambda r: r['observation_time'])[-30:])}")
 
 
 if __name__ == "__main__":

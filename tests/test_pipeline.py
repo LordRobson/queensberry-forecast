@@ -222,6 +222,7 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
     pub = (site / "data" / "latest.json").read_text()
     assert "hourly" not in pub and "narrative" not in pub and "recent_obs" not in pub
     assert json.loads(pub)["stations"]["ICROMW58"]["n_train"] > 100
+    assert 'name="robots" content="noindex' in (site / "index.html").read_text()
     assert "latest.json" in (site / "index.html").read_text() and "L.hourly" not in (site / "index.html").read_text()
     # a second run in the same slot must not duplicate the snapshot
     n1 = len(store.read(run.RAW_LOG))

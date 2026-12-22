@@ -4,13 +4,7 @@ A free, cloud-only 48-hour forecast for Queensberry (Wanaka), corrected against 
 stations (ICROMW58, ICROMW76) and scored against what actually happened. Nothing runs on your computer: GitHub
 Actions does the work every hour and GitHub Pages hosts the phone dashboard.
 
-## Publishing rules (MetService beta terms, agreed 2026-12-22)
-
-- The **public** page and `site/data/` show only MetService warnings, the summary accuracy table and the wind-direction factors, with MetService attribution.
-- A forecast corrected with MetService data counts as our own forecast and may **not** be published, and neither may the readings. The corrected forecast, its written summary and the readings stay private (`private_site/`, `private_data/`). A derived rating such as a go/no-go for a job is allowed.
-- If the beta ends and the API isn't continued, MetService asks that stored readings be deleted. Scores and corrections are ours to keep.
-
-## Old note: raw models only (before station data)
+## Current mode: raw models only (no station key)
 
 There is no Weather Underground key, so this runs in **raw-model mode**: the forecast is the average of ECMWF, ICON
 and GFS for Queensberry, with spread bands, frost flags and rain chance, but no local correction and no scorecard.
@@ -80,7 +74,5 @@ Corrections need hourly observations from a station near Queensberry. Options, n
 | `src/verify.py` | scorecard |
 | `src/smoke.py`, `src/bootstrap.py` | first-run tools |
 | `docs/index.html` | dashboard (copied to the published site each run) |
-| `data/` | public CSV logs: raw model forecasts and scorecard history (no MetService-derived forecasts or readings) |
-| `private_data/` | NOT in git: observation log and corrected-forecast log, kept in the GitHub Actions cache |
-| `private_site/` | NOT published: the full forecast dashboard (`docs/private/index.html`) and its data, rebuilt each run |
+| `data/` | append-only CSV logs (obs, raw forecasts, corrected forecasts) |
 | `tests/` | offline tests on synthetic data: `python -m pytest -q tests` |

@@ -10,10 +10,9 @@ from . import config as C
 from . import alerts, metservice, narrative, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
-OBS_LOG = C.PRIVATE_DATA / "obs_log.csv"
+OBS_LOG = C.DATA / "obs_log.csv"
 RAW_LOG = C.DATA / "forecast_raw_log.csv"
-CORR_LOG = C.PRIVATE_DATA / "forecast_corr_log.csv"
-LEGACY_CORR_LOG = C.DATA / "forecast_corr_log.csv"   # used to live in git; moved private on 2026-12-22 (MetService terms)
+CORR_LOG = C.DATA / "forecast_corr_log.csv"
 HISTORY = C.DATA / "scorecard_history.csv"
 
 
@@ -77,8 +76,8 @@ def r(x, n=1):
 
 
 def build_site(now, fc, blend, per_station, qb, correctors, obs):
-    for d in (C.SITE, C.PRIVATE_SITE):
-        (d / "data").mkdir(parents=True, exist_ok=True)
+    C.SITE.mkdir(parents=True, exist_ok=True)
+    (C.SITE / "data").mkdir(exist_ok=True)
     hourly = []
     for t in qb.index:
         b, q = blend.loc[t], qb.loc[t]
@@ -119,12 +118,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs):
     except Exception as e:                      # the story is a nicety, never let it stop the forecast
         log(f"narrative failed: {e!r}")
         latest["narrative"] = {}
-    # MetService terms: a forecast corrected with their data is our own forecast and may not be published.
-    # The full forecast, narrative and dashboard go to the private folder only; the public site gets no forecast values.
-    (C.PRIVATE_SITE / "data" / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
-    shutil.copy(C.STATIC / "private" / "index.html", C.PRIVATE_SITE / "index.html")
-    public = {k: latest[k] for k in ("generated_at", "issue_time", "location", "tz", "models", "stations", "obs_private")}
-    (C.SITE / "data" / "latest.json").write_text(json.dumps(public, separators=(",", ":")))
+    (C.SITE / "data" / "latest.json").write_text(json.dumps(latest, separators=(",", ":")))
     shutil.copy(C.STATIC / "index.html", C.SITE / "index.html")
 
 
@@ -166,11 +160,6 @@ def weekly(sc, now):
 
 def main():
     C.DATA.mkdir(exist_ok=True)
-    C.PRIVATE_DATA.mkdir(exist_ok=True)
-    if LEGACY_CORR_LOG.exists():      # one-off move out of the public repo, keeping the scoring history
-        if not CORR_LOG.exists():
-            shutil.copy(LEGACY_CORR_LOG, CORR_LOG)
-        LEGACY_CORR_LOG.unlink()
     now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
     ingest_obs()
     obs = store.read(OBS_LOG, ["time_utc"])
@@ -200,14 +189,12 @@ def main():
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
     build_site(now, fc, blend, per_station, qb, correctors, obs)
-    for d in (C.SITE, C.PRIVATE_SITE):
-        (d / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
+    (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()
     except Exception as e:  # fetch_alerts should never raise, but warnings must never break the forecast
         warn = {"ok": False, "error": f"{type(e).__name__}: {e}", "items": []}
-    for d in (C.SITE, C.PRIVATE_SITE):
-        (d / "data" / "warnings.json").write_text(json.dumps(warn, separators=(",", ":")))
+    (C.SITE / "data" / "warnings.json").write_text(json.dumps(warn, separators=(",", ":")))
     log(f"warnings: ok={warn.get('ok')} feed_entries={warn.get('n_feed_entries')} for_otago={len(warn.get('items', []))}"
         + (f" error={warn.get('error')}" if warn.get("error") else ""))
     weekly(sc, now)

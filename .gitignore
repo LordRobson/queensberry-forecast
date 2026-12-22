@@ -1,7 +1,6 @@
 site/
-private_site/
-private_data/
 __pycache__/
 .pytest_cache/
 *.pyc
 .env
+data/obs_log.csv

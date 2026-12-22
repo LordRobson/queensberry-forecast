@@ -31,16 +31,15 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      # MetService terms: neither their readings nor a forecast corrected with them may be published. The observation log
-      # and the corrected-forecast log live in the Actions cache (private_data/), not in git. Each run saves a new cache
-      # entry and restores the newest one; GitHub evicts old ones. If the cache is ever lost, the next run rebuilds the
-      # observation log from the API's 60-day history (the corrected-forecast log would restart).
-      - name: Restore private logs
+      # MetService data must not be republished, so the observation log lives in the (private) Actions cache, not in git.
+      # Each run saves a new cache entry and restores the newest one; GitHub evicts old ones. If the cache is ever lost,
+      # the next run rebuilds it from the API's 60-day history.
+      - name: Restore private observation log
         uses: actions/cache@v4
         with:
-          path: private_data
-          key: private-logs-${{ github.run_id }}
-          restore-keys: private-logs-
+          path: data/obs_log.csv
+          key: obs-log-${{ github.run_id }}
+          restore-keys: obs-log-
 
       - name: Fetch, correct, log, verify, build dashboard
         env:
@@ -55,7 +54,6 @@ jobs:
         run: |
           git config user.name "forecast-bot"
           git config user.email "forecast-bot@users.noreply.github.com"
-          git rm -q --cached --ignore-unmatch data/forecast_corr_log.csv data/obs_log.csv   # never publish these
           git add data
           if ! git diff --staged --quiet; then
             git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"

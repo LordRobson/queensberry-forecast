@@ -3,9 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"      # append-only CSV logs, committed to git
-SITE = ROOT / "site"      # PUBLIC dashboard (warnings + accuracy scores only), deployed to GitHub Pages, never committed
-PRIVATE_SITE = ROOT / "private_site"   # full forecast dashboard + data; never committed, never deployed publicly
-PRIVATE_DATA = ROOT / "private_data"   # logs that hold MetService-derived data (observations, corrected forecasts): kept in the Actions cache, not git
+SITE = ROOT / "site"      # built dashboard, deployed to GitHub Pages, never committed
 STATIC = ROOT / "docs"    # dashboard source (index.html)
 
 TZ = "Pacific/Auckland"

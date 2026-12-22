@@ -187,8 +187,10 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
     raw, obs = make_history(days=20, end=str(now.date()))
     monkeypatch.setattr(C, "DATA", tmp_path / "data")
     monkeypatch.setattr(C, "SITE", tmp_path / "site")
+    monkeypatch.setattr(C, "PRIVATE_SITE", tmp_path / "private_site")
+    monkeypatch.setattr(C, "PRIVATE_DATA", tmp_path / "private_data")
     for name in ["OBS_LOG", "RAW_LOG", "CORR_LOG", "HISTORY"]:
-        monkeypatch.setattr(run, name, C.DATA / {"OBS_LOG": "obs_log.csv", "RAW_LOG": "forecast_raw_log.csv",
+        monkeypatch.setattr(run, name, (C.PRIVATE_DATA if name in ("OBS_LOG", "CORR_LOG") else C.DATA) / {"OBS_LOG": "obs_log.csv", "RAW_LOG": "forecast_raw_log.csv",
                                                  "CORR_LOG": "forecast_corr_log.csv", "HISTORY": "scorecard_history.csv"}[name])
     # stub network
     fc = synthetic_forecast(now)
@@ -208,11 +210,19 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
 
     run.main()
     site = C.SITE
-    latest = json.loads((site / "data" / "latest.json").read_text())
+    latest = json.loads((C.PRIVATE_SITE / "data" / "latest.json").read_text())
     assert len(latest["hourly"]) == C.FORECAST_HOURS
+    assert latest["narrative"]["headline"]
     assert latest["stations"]["ICROMW58"]["n_train"] > 100
     assert (site / "index.html").exists()
-    assert (C.DATA / "forecast_raw_log.csv").exists() and (C.DATA / "forecast_corr_log.csv").exists()
+    assert (C.DATA / "forecast_raw_log.csv").exists() and (C.PRIVATE_DATA / "forecast_corr_log.csv").exists()
+    assert not (C.DATA / "forecast_corr_log.csv").exists()            # corrected forecasts never go in the public repo
+    assert (C.PRIVATE_SITE / "index.html").exists()
+    # MetService terms: nothing forecast-shaped on the public site
+    pub = (site / "data" / "latest.json").read_text()
+    assert "hourly" not in pub and "narrative" not in pub and "recent_obs" not in pub
+    assert json.loads(pub)["stations"]["ICROMW58"]["n_train"] > 100
+    assert "latest.json" in (site / "index.html").read_text() and "L.hourly" not in (site / "index.html").read_text()
     # a second run in the same slot must not duplicate the snapshot
     n1 = len(store.read(run.RAW_LOG))
     run.main()
@@ -224,10 +234,12 @@ def test_keyless_mode_runs_and_logs(tmp_path, monkeypatch):
     now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
     monkeypatch.setattr(C, "DATA", tmp_path / "data")
     monkeypatch.setattr(C, "SITE", tmp_path / "site")
+    monkeypatch.setattr(C, "PRIVATE_SITE", tmp_path / "private_site")
+    monkeypatch.setattr(C, "PRIVATE_DATA", tmp_path / "private_data")
     names = {"OBS_LOG": "obs_log.csv", "RAW_LOG": "forecast_raw_log.csv",
              "CORR_LOG": "forecast_corr_log.csv", "HISTORY": "scorecard_history.csv"}
     for name, f in names.items():
-        monkeypatch.setattr(run, name, C.DATA / f)
+        monkeypatch.setattr(run, name, (C.PRIVATE_DATA if name in ("OBS_LOG", "CORR_LOG") else C.DATA) / f)
     fc = synthetic_forecast(now)
     monkeypatch.setattr(openmeteo, "fetch_forecast", lambda: fc)
     monkeypatch.setattr(openmeteo, "fetch_history", lambda a, b: fc)
@@ -235,14 +247,14 @@ def test_keyless_mode_runs_and_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(wu, "recent", lambda *a, **k: (_ for _ in ()).throw(AssertionError("WU must not be called without a key")))
 
     run.main()
-    latest = json.loads((C.SITE / "data" / "latest.json").read_text())
+    latest = json.loads((C.PRIVATE_SITE / "data" / "latest.json").read_text())
     assert len(latest["hourly"]) == C.FORECAST_HOURS
     assert all(s["n_train"] == 0 and s["active"] == [] for s in latest["stations"].values())
     h = latest["hourly"][0]
     assert h["temp"] == h["temp_raw"] and h["wind"] == h["wind_raw"]      # passthrough, nothing corrected
     assert json.loads((C.SITE / "data" / "scorecard.json").read_text())["skill"] == []
     assert len(store.read(run.RAW_LOG)) == C.FORECAST_HOURS               # snapshot logged for future scoring
-    assert not (C.DATA / "obs_log.csv").exists()
+    assert not (C.PRIVATE_DATA / "obs_log.csv").exists()
 
 
 def test_verification_scores_a_known_forecast():
@@ -270,3 +282,26 @@ def test_verification_scores_a_known_forecast():
     wind = next(s for s in sc["skill"] if s["var"] == "wind" and s["bucket"] == "all")
     assert wind["improvement_pct"] > 20
     assert any(r["method"] == "persistence" for r in sc["rows"])
+
+
+def test_legacy_corrected_log_moves_out_of_git_folder(tmp_path, monkeypatch):
+    """The old public data/forecast_corr_log.csv is moved into the private folder (history kept) and removed."""
+    now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
+    monkeypatch.setattr(C, "DATA", tmp_path / "data")
+    monkeypatch.setattr(C, "SITE", tmp_path / "site")
+    monkeypatch.setattr(C, "PRIVATE_SITE", tmp_path / "private_site")
+    monkeypatch.setattr(C, "PRIVATE_DATA", tmp_path / "private_data")
+    for name, f in {"OBS_LOG": "obs_log.csv", "CORR_LOG": "forecast_corr_log.csv"}.items():
+        monkeypatch.setattr(run, name, C.PRIVATE_DATA / f)
+    monkeypatch.setattr(run, "RAW_LOG", C.DATA / "forecast_raw_log.csv")
+    monkeypatch.setattr(run, "HISTORY", C.DATA / "scorecard_history.csv")
+    monkeypatch.setattr(run, "LEGACY_CORR_LOG", C.DATA / "forecast_corr_log.csv")
+    C.DATA.mkdir(parents=True)
+    (C.DATA / "forecast_corr_log.csv").write_text("issue_time,valid_time,lead_h,station,temp,wind,gust,wdir,p_rain,corrected\n2026-12-01 00:00:00+00:00,2026-12-01 01:00:00+00:00,1,NZCLX,1.0,2.0,3.0,4.0,0.1,1\n")
+    fc = synthetic_forecast(now)
+    monkeypatch.setattr(openmeteo, "fetch_forecast", lambda: fc)
+    monkeypatch.setattr(openmeteo, "fetch_history", lambda a, b: fc)
+    monkeypatch.delenv("WU_API_KEY", raising=False)
+    run.main()
+    assert not (C.DATA / "forecast_corr_log.csv").exists()
+    assert ",NZCLX,1.000,2.000" in (C.PRIVATE_DATA / "forecast_corr_log.csv").read_text()

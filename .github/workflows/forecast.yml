@@ -42,6 +42,21 @@ jobs:
           key: private-logs-${{ github.run_id }}
           restore-keys: private-logs-
 
+      - name: One-off - restore corrected-forecast history into the private log
+        run: |
+          git fetch -q --depth=400 origin main
+          git show 91fbed1:data/forecast_corr_log.csv > /tmp/old_corr.csv || { echo "old log not found"; exit 0; }
+          mkdir -p private_data
+          python - <<'PY'
+          import os, pandas as pd
+          new = "private_data/forecast_corr_log.csv"
+          old = pd.read_csv("/tmp/old_corr.csv")
+          cur = pd.read_csv(new) if os.path.exists(new) else old.iloc[0:0]
+          both = pd.concat([old, cur]).drop_duplicates(["issue_time", "valid_time", "station"], keep="last")
+          both.to_csv(new, index=False)
+          print("private corrected log now has", len(both), "rows (old", len(old), ", current", len(cur), ")")
+          PY
+
       - name: Fetch, correct, log, verify, build dashboard
         env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}

@@ -1,78 +1,83 @@
 # Queensberry micro-forecast
 
-A free, cloud-only 48-hour forecast for Queensberry (Wanaka), corrected against two local Weather Underground
-stations (ICROMW58, ICROMW76) and scored against what actually happened. Nothing runs on your computer: GitHub
-Actions does the work every hour and GitHub Pages hosts the phone dashboard.
+A free, cloud-only 48-hour forecast for Queensberry (Wanaka, about 500 m), corrected against nearby Weather
+Underground (WU) stations and scored against what actually happened. Nothing runs on your computer: GitHub Actions
+does the work every hour and GitHub Pages hosts the phone dashboard.
 
-## Current mode: raw models only (no station key)
+## Current mode: corrected by three WU stations
 
-There is no Weather Underground key, so this runs in **raw-model mode**: the forecast is the average of ECMWF, ICON
-and GFS for Queensberry, with spread bands, frost flags and rain chance, but no local correction and no scorecard.
-The dashboard says so in a banner. Every forecast is still logged (`data/forecast_raw_log.csv`), so once an
-observation source exists, past forecasts can be scored against it.
+| Station | Height | Weight | Notes |
+|---|---|---|---|
+| ICROMW58 | 480 m | 1.0 | closest in height |
+| ICROMW66 | 462 m | 1.0 | |
+| ICROMW76 | 341 m | 0.5 | well below the property, so less weight |
+| ICROMW99 | 500 m | not yet | own station (Ecowitt WS3900 + WS69). Add to `STATIONS` in `src/config.py` once it uploads outdoor data |
 
-## Setup (about 10 minutes)
+Settings live in `src/config.py` (`STATIONS`, `LOCATION`, `OBS_SOURCE`, `APPLY_CORRECTIONS`). The repo secret
+`WU_API_KEY` holds the WU key. Without it the dashboard falls back to raw models.
 
-1. **Create a GitHub repository** (public; free GitHub accounts can only use Pages on public repos) and upload
-   this folder's contents to it. The logs and dashboard are then public.
-2. **Turn on Pages**: Settings > Pages > Source: **GitHub Actions**.
-3. **Run `smoke-test`** (Actions tab > smoke-test > Run workflow). It runs the unit tests, then calls Open-Meteo for
-   real and prints which models answered. Read its output before trusting anything else; fix any PROBLEMS it lists.
-4. **Run `forecast`** once by hand. After that it runs hourly. Your dashboard is at
-   `https://<your-username>.github.io/<repo-name>/`. On your phone, use Share > Add to Home Screen.
-
-## Turning on local corrections later
-
-Corrections need hourly observations from a station near Queensberry. Options, none set up yet:
-- **MetService 1-minute observations API**: email api.queries@metservice.com for a key, then call `GET /weatherStation`
-  to find stations near Wanaka/Cromwell. Holds 60 days of history, so past logged forecasts can be scored straight away.
-- **Weather Underground**: `src/wu.py` already works if you ever get a key (repo secret `WU_API_KEY`, then run
-  `bootstrap-obs` once). Only for stations you own or register.
-- Any other source: write an adapter that returns the same columns as `wu.recent()` (`time_utc, station, temp, dew, rh,
-  wind, gust, wdir, precip`, metric units, hourly) and call it from `ingest_obs()` in `src/run.py`. The correction and
-  scoring code needs no changes. Update the station names in `STATIONS` in `src/config.py` to match.
+Station temperature and dew point are shifted to the property height (6.5 C per km, `LAPSE`) before fitting, so a
+lower station does not make the Queensberry forecast too warm.
 
 ## What it does each hour
 
-1. Pulls the last 2 days of hourly observations from both stations.
+1. Pulls the last 2 days of hourly observations from each station (the first run backfills 60 days, slowly, to stay
+   under WU's rate limit).
 2. Pulls ECMWF, ICON and GFS forecasts from Open-Meteo for Queensberry and blends them.
 3. Fits a local correction per station on the last 60 days (archived model forecasts vs station observations):
    - **Temperature**: ridge regression on hour of day, sun angle, cloud, wind and a clear-calm-night cooling index (frost hollows).
    - **Wind and gusts**: ratio per 45-degree wind direction, separately for day and night (valley drainage vs foehn).
    - **Wind direction**: offset per sector. **Rain**: calibrated probability from how many models say wet.
    Each piece stays at "no change" until it has at least 72 matched hours.
-4. Averages the two stations (weights in `src/config.py`) into the Queensberry forecast.
+4. Takes the weighted mean of the stations as the Queensberry forecast.
 5. Every 6 hours, logs the forecast it issued (`data/forecast_*_log.csv`). Later runs score those snapshots against
    observations and publish the scorecard: raw models vs blend vs corrected vs persistence, by lead time.
+
+Cloud cover is the raw model average. It will be corrected from the WS69 solar sensor once the own station reports.
+
+The dashboard also shows official MetService warnings for Otago (attributed, CC BY 4.0), a written 48-hour summary,
+charts with raw models dashed beside corrected values, and a wind-direction fingerprint.
+
+## Setup (about 10 minutes)
+
+1. **Create a public GitHub repository** (free Pages needs a public repo) and upload this folder.
+2. **Turn on Pages**: Settings > Pages > Source: **GitHub Actions**.
+3. **Add the secret**: Settings > Secrets and variables > Actions > New repository secret, name `WU_API_KEY`.
+4. **Run `smoke-test`** (Actions tab) and read its output, then run `forecast` once by hand. After that it runs hourly.
+   The dashboard is at `https://<your-username>.github.io/<repo-name>/`. On a phone, use Share > Add to Home Screen.
 
 ## Reading the scorecard honestly
 
 - Score = error against the stations, so it measures "does it match what the stations recorded", not truth at your gate.
 - The correction is trained on archived forecasts from roughly 0-24 h ahead, so check the 25-48 h columns: that is where skill is hardest.
-- Overall temperature error can hide the frost story. The **clear calm night** row scores only those hours, which is
-  where the correction should win. If corrected is worse than the raw blend, it isn't earning its keep.
-- Summer data teaches little about frost. The 60-day window will adapt as autumn arrives.
+- The **clear calm night** row scores only frost-prone hours, where the correction should win. If corrected is worse than the raw blend, it isn't earning its keep.
+- Summer data teaches little about frost. The 60-day window adapts as autumn arrives.
 
-## Known assumptions to check on your first runs
+## Known assumptions
 
-- **Forecast point**: `LOCATION` in `src/config.py` is approximate (-44.80, 169.31, 500 m, deliberately rounded to ~1 km because this repo is public). Open-Meteo's grid is ~10 km so
-  small errors don't matter, but set the elevation to your spot.
-- **Stations** (once an observation source exists): the config still lists ICROMW58 and ICROMW76 as placeholders. Replace
-  them with whichever stations you can actually get data for, and check how far each is from Queensberry and whether it
-  sits on the valley floor or an exposed terrace, since that changes how to read its corrections. Weights are in `STATIONS`.
-- **WU rainfall** (only if WU is used): `precipTotal` can be hourly or a daily running total. The code detects which, and
-  you can force it with a `WU_PRECIP_MODE` env var (`hourly` or `cumulative`).
-- **Schedules**: GitHub may run the hourly job a few minutes late or skip one. The dashboard warns when data is over 3 hours old.
+- **Forecast point**: `LOCATION` is rounded to about 1 km because this repo is public. Open-Meteo's grid is about 10 km, so this costs nothing.
+- **Station weights and heights** are judgement calls. Check each station's scorecard before trusting its weight; a station on an exposed terrace behaves differently from a valley-floor one.
+- **WU rainfall**: `precipTotal` can be hourly or a daily running total. The code detects which; force it with `WU_PRECIP_MODE` (`hourly` or `cumulative`).
+- **Schedules**: GitHub may run the hourly job late or skip one. The dashboard warns when data is over 3 hours old.
+
+## MetService data
+
+Earlier versions corrected the forecast with MetService Weather Stations API (beta) readings from Cluden Hill (NZCLX).
+MetService's beta terms do not allow a corrected forecast built from their data to be published, so the live forecast
+now uses WU stations only. The adapter (`src/metservice.py`, key `MET_API_KEY`) and `met-probe` workflow remain for
+private evaluation: set `OBS_SOURCE = "metservice"` to use them again. Do not publish a forecast corrected with
+MetService data. Readings in `data/obs_log.csv` are not committed (git-ignored, cached in Actions only).
 
 ## Files
 
 | Path | Purpose |
 |---|---|
 | `src/run.py` | hourly job |
-| `src/openmeteo.py`, `src/wu.py` | data sources |
+| `src/openmeteo.py`, `src/wu.py`, `src/metservice.py`, `src/alerts.py` | data sources |
 | `src/correct.py` | local bias correction |
 | `src/verify.py` | scorecard |
-| `src/smoke.py`, `src/bootstrap.py` | first-run tools |
+| `src/narrative.py` | written 48-hour summary |
+| `src/smoke.py`, `src/bootstrap.py`, `src/met_probe.py` | first-run and probe tools |
 | `docs/index.html` | dashboard (copied to the published site each run) |
-| `data/` | append-only CSV logs (obs, raw forecasts, corrected forecasts) |
+| `data/` | append-only CSV logs (raw forecasts, corrected forecasts, scorecard history) |
 | `tests/` | offline tests on synthetic data: `python -m pytest -q tests` |

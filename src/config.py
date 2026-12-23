@@ -24,6 +24,8 @@ STATIONS = {
     "ICROMW76": {"weight": 0.5, "elev": 341},
     # "ICROMW99": own station (WS3900, 500 m). Add it here with weight 2.0 once it uploads outdoor data.
 }
+# Own station, shown in "Right now" only (readings are not used for corrections until it is added to STATIONS above).
+LIVE_STATION = {"id": "ICROMW99", "elev": 500}
 LAPSE = 6.5 / 1000   # degrees C per metre, same rate Open-Meteo uses for its elevation downscaling
 # While False, observations are logged and scored but never used to adjust the forecast.
 # On from 2026-12-17 using Cluden Hill only (closest match in altitude); Wanaka AWS (NZWFA, 348 m, lakeside) was left out.

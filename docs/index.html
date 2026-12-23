@@ -119,6 +119,13 @@
   .hc .hr { margin: 4px 5px 0; border-radius: 4px; height: 22px; position: relative; overflow: hidden; background: var(--grid); }
   .hc .hr::before { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: var(--p); background: var(--band); }
   .hc .hr span { position: relative; font-size: 11px; line-height: 22px; }
+  .tile.wide { grid-column: 1 / -1; min-height: 0; padding: 8px 12px; }
+  .blkrow + .blkrow { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--grid); }
+  .blk { font-size: 11.5px; font-weight: 650; color: var(--ink-2); display: block; margin-bottom: 1px; }
+  .lgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin: 6px 0; }
+  .lcell .lbl { font-size: 12px; color: var(--ink-2); }
+  .lcell .lval { font-size: 22px; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; }
+  .lcell .u { font-size: 12px; font-weight: 500; color: var(--ink-2); }
   #live .lhead { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
   #live .lbig { font-size: 34px; font-weight: 650; letter-spacing: -.02em; }
   #live .lrows { display: grid; gap: 8px; }
@@ -136,12 +143,12 @@
     <h1 id="title">Queensberry Weather</h1>
     <p id="updated">Loading…</p>
   </header>
-  <div id="warn" aria-live="polite"></div>
-  <section class="card" id="story" hidden></section>
   <div id="banner"></div>
-  <section class="card" id="live" aria-label="Latest station readings"></section>
+  <section class="card" id="live" aria-label="Readings from your own station"></section>
   <div class="ctl" id="ctl"></div>
   <section class="tiles" id="tiles" aria-label="Next hours at a glance"></section>
+  <div id="warn" aria-live="polite"></div>
+  <section class="card" id="story" hidden></section>
   <section class="card" id="chips"></section>
   <section class="card" id="strip"></section>
   <section class="card"><h2>Temperature</h2><p class="sub"><span class="rng">Next 48 hours</span>. Shaded bands are nights.</p>
@@ -410,26 +417,33 @@ function windows(H, test) {
 }
 
 function tiles(H) {
-  const lo = H.reduce((a, b) => b.temp < a.temp ? b : a), hi = H.reduce((a, b) => b.temp > a.temp ? b : a), hiG = H.reduce((a, b) => (b.gust ?? 0) > (a.gust ?? 0) ? b : a);
-  const wet = H.reduce((a, b) => (b.p_rain ?? 0) > (a.p_rain ?? 0) ? b : a), mm = H.reduce((s, h) => s + (h.rain_mm || 0), 0);
-  const f2 = H.filter(h => h.frost === 2).length, f1 = H.filter(h => h.frost === 1).length;
-  const fw = windows(H, h => h.frost >= 1)[0];
-  let st;
-  if (f2) st = `<span class="status"><span class="dot" style="background:var(--crit)"></span>Frost likely: ${f2} h at or below 0°</span>`;
-  else if (f1) st = `<span class="status"><span class="dot" style="background:var(--warn)"></span>Ground frost possible: ${f1} h</span>`;
-  else st = `<span class="status"><span class="dot" style="background:var(--good)"></span>No frost expected</span>`;
-  const diff = lo.temp_raw != null ? lo.temp - lo.temp_raw : null;
+  const now = Date.parse(L.issue_time), blocks = [];
+  for (let k = 0; k * 24 < VIEW.hrs; k++) {
+    const g = H.filter(h => h.ms > now + k * 24 * 36e5 && h.ms <= now + (k + 1) * 24 * 36e5);
+    if (g.length) blocks.push({ k, g, from: g[0].ms, to: g[g.length - 1].ms });
+  }
+  const span = b => `${full(b.from).replace(":00", "")} to ${full(b.to).replace(":00", "")}`;
+  const lab = b => VIEW.hrs === 24 ? "" : `<span class="blk">${b.k === 0 ? "Next 24 h" : "24 to 48 h"}</span> `;
+  const ext = (g, f, pick) => g.reduce((a, b) => pick(f(b), f(a)) ? b : a);
+  const num = (v, d = 0) => fmt(v, d);
+  const tempRows = blocks.map(b => { const hi = ext(b.g, h => h.temp, (x, y) => x > y), lo = ext(b.g, h => h.temp, (x, y) => x < y);
+    return `<div class="blkrow">${lab(b)}<div class="hl"><span class="big">${num(hi.temp, 1)}°</span><span class="note"><b>High</b><br>${full(hi.ms).replace(":00", "")}</span></div>
+      <div class="hl"><span class="big">${num(lo.temp, 1)}°</span><span class="note"><b>Low</b><br>${full(lo.ms).replace(":00", "")}</span></div></div>`; }).join("");
+  const lo = ext(H, h => h.temp, (x, y) => x < y), diff = lo.temp_raw != null ? lo.temp - lo.temp_raw : null;
+  const frostRows = blocks.map(b => { const f2 = b.g.filter(h => h.frost === 2).length, f1 = b.g.filter(h => h.frost === 1).length, fw = windows(b.g, h => h.frost >= 1)[0];
+    const st = f2 ? `<span class="status"><span class="dot" style="background:var(--crit)"></span>Frost likely: ${f2} h at or below 0°</span>` : f1 ? `<span class="status"><span class="dot" style="background:var(--warn)"></span>Ground frost possible: ${f1} h</span>` : `<span class="status"><span class="dot" style="background:var(--good)"></span>No frost expected</span>`;
+    return `<div class="blkrow">${lab(b)}${st}<div class="note">${fw ? full(fw.a) + (fw.b > fw.a ? " to " + hm(fw.b) : "") : ""}</div></div>`; }).join("");
+  const gustRows = blocks.map(b => { const g = ext(b.g, h => h.gust ?? 0, (x, y) => x > y);
+    return `<div class="blkrow">${lab(b)}<div class="big">${num(g.gust)} <span style="font-size:14px;font-weight:500">km/h</span></div><div class="note">${full(g.ms)} · from ${compass(g.wdir)}</div></div>`; }).join("");
+  const rainRows = blocks.map(b => { const w = ext(b.g, h => h.p_rain ?? 0, (x, y) => x > y), mm = b.g.reduce((s, h) => s + (h.rain_mm || 0), 0);
+    return `<div class="blkrow">${lab(b)}<div class="big">${num((w.p_rain ?? 0) * 100)}%</div><div class="note">peak ${full(w.ms)} · ~${num(mm, 1)} mm (raw)</div></div>`; }).join("");
   $("tiles").innerHTML = `
-    <div class="tile"><div class="lbl">Temperature, next ${VIEW.hrs} h</div>
-      <div class="hl"><span class="big">${fmt(hi.temp, 1)}°</span><span class="note"><b>High</b><br>${full(hi.ms).replace(":00", "")}</span></div>
-      <div class="hl"><span class="big">${fmt(lo.temp, 1)}°</span><span class="note"><b>Low</b><br>${full(lo.ms).replace(":00", "")}</span></div>
-      ${diff != null && Math.abs(diff) >= 0.3 ? `<div class="note">Raw models say low ${fmt(lo.temp_raw, 1)}°</div>` : ""}</div>
-    <div class="tile"><div class="lbl">Frost</div>${st}
-      <div class="note">${fw ? full(fw.a) + (fw.b > fw.a ? " to " + hm(fw.b) : "") : "Air at or below 2.5° with light wind counts as possible"}</div></div>
-    <div class="tile"><div class="lbl">Strongest gust</div><div class="big">${fmt(hiG.gust)} <span style="font-size:14px;font-weight:500">km/h</span></div>
-      <div class="note">${full(hiG.ms)} · from ${compass(hiG.wdir)}</div></div>
-    <div class="tile"><div class="lbl">Rain</div><div class="big">${fmt((wet.p_rain ?? 0) * 100)}%</div>
-      <div class="note">peak chance ${full(wet.ms)} · ~${fmt(mm, 1)} mm total (raw)</div></div>`;
+    <div class="tile wide"><div class="lbl">Next ${VIEW.hrs} hours · ${span({ from: blocks[0].from, to: blocks[blocks.length - 1].to })}</div></div>
+    <div class="tile"><div class="lbl">Temperature</div>${tempRows}
+      ${diff != null && Math.abs(diff) >= 0.3 ? `<div class="note">Raw models say lowest ${num(lo.temp_raw, 1)}°</div>` : ""}</div>
+    <div class="tile"><div class="lbl">Frost</div>${frostRows}</div>
+    <div class="tile"><div class="lbl">Strongest gust</div>${gustRows}</div>
+    <div class="tile"><div class="lbl">Rain</div>${rainRows}</div>`;
 }
 
 function nightRuns(x0, x1) {
@@ -545,32 +559,23 @@ function strip(H) {
 }
 
 function live(all, P) {
-  const host = $("live"), obs = L.recent_obs || {}, sts = Object.keys(obs);
-  if (!sts.length) { host.innerHTML = `<h2>Right now</h2><div class="obs"><span>${L.obs_private ? "Station readings are used to adjust and score the forecast but aren't shown here (MetService data, source: MetService)." : "No local station observations connected yet."}</span></div>`; return; }
-  const A = P.concat(all), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
-  const ago = ms => { const a = (Date.now() - ms) / 36e5; return a < 1.5 ? "within the last hour" : a.toFixed(0) + " h ago"; };
-  const stale = ms => (Date.now() - ms) / 36e5 > 2.5;
-  const sign = (v, u, d = 1) => Math.abs(v) < (d === 1 ? 0.5 : 3) ? "about as forecast" : `${Math.abs(v).toFixed(d)}${u} ${v > 0 ? "above" : "below"} forecast`;
-  const rowFor = (st) => {
-    const arr = (obs[st] || []).filter(x => x.temp != null), o = arr[arr.length - 1];
-    const info = L.stations[st] || {}, name = `${info.own ? "At your place · " : ""}${st}${info.elev ? ` · ${info.elev} m` : ""}`;
-    if (!o) return `<div class="lr"><b>${name}</b> <span>no recent data</span></div>`;
-    const ms = Date.parse(o.t), f = byMs[ms] && byMs[ms].stations && byMs[ms].stations[st];
-    const dT = f && o.temp_adj != null && f.temp != null ? o.temp_adj - f.temp : null, dG = f && o.gust != null && f.gust != null ? o.gust - f.gust : null, dW = f && f.wind != null && o.wind != null ? o.wind - f.wind : null;
-    const off = (dT != null && Math.abs(dT) >= 2) || (dG != null && Math.abs(dG) >= 15) || (dW != null && Math.abs(dW) >= 10);
-    return `<div class="lr${stale(ms) ? " stale" : ""}"><div class="lt"><b>${name}</b><span>${ago(ms)}${stale(ms) ? " · reading is old" : ""}</span></div>
-      <div class="lv"><span class="big2">${fmt(o.temp, 1)}°</span><span>${fmt(o.wind)} km/h ${compass(o.wdir)} · gust ${fmt(o.gust)}</span></div>
-      ${f ? `<div class="small">${off ? "▲ " : "✓ "}${[dT != null ? "Temp " + sign(dT, "°") : "", dW != null ? "wind " + sign(dW, " km/h", 0) : "", dG != null ? "gusts " + sign(dG, " km/h", 0) : ""].filter(Boolean).join(" · ")}</div>` : ""}</div>`;
-  };
-  const oq = (L.obs_qb || []).filter(o => o.temp != null), q = oq[oq.length - 1];
-  let head = "";
-  if (q) {
-    const ms = Date.parse(q.t), f = byMs[ms];
-    head = `<div class="lhead"><div class="lbig">${fmt(q.temp, 1)}°</div><div><b>Station average at your height</b><br><span class="small">${fmt(q.wind)} km/h ${compass(q.wdir)} · gust ${fmt(q.gust)} · ${ago(ms)}${f ? `<br>Forecast for that hour: ${fmt(f.temp, 1)}° · ${fmt(f.wind)} km/h · gust ${fmt(f.gust)}` : ""}</span></div></div>`;
-  }
-  const order = sts.slice().sort((a, b) => (L.stations[b] && L.stations[b].own ? 1 : 0) - (L.stations[a] && L.stations[a].own ? 1 : 0));
-  host.innerHTML = `<h2>Right now</h2>${head}<div class="lrows">${order.map(rowFor).join("")}</div>
-    <p class="small">Station history updates about hourly, so readings can be up to an hour behind. ▲ means a reading is well off what the forecast said for that hour.</p>`;
+  const lv = L.live || { station: "ICROMW99", elev: 500, obs: [] }, arr = (lv.obs || []).filter(o => o.temp != null || o.wind != null);
+  const o = arr[arr.length - 1], A = P.concat(all), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
+  const ms = o ? Date.parse(o.t) : null, ageH = o ? (Date.now() - ms) / 36e5 : null, f = o ? byMs[ms] : null;
+  const status = !o ? "Waiting for your station to start reporting" : ageH > 2.5 ? `Last reading ${ageH.toFixed(0)} h ago (station may be offline)` : ageH < 1.5 ? "Latest reading, within the last hour" : `Latest reading ${ageH.toFixed(0)} h ago`;
+  const v = (x, d = 0, u = "") => x == null ? "–" : fmt(x, d) + u;
+  const cell = (label, val, fc) => `<div class="lcell"><div class="lbl">${label}</div><div class="lval">${val}</div><div class="small">${fc || "&nbsp;"}</div></div>`;
+  $("live").innerHTML = `<div class="row"><h2 style="margin:0">Right now · ${esc(lv.station)}${lv.elev ? ` · ${lv.elev} m` : ""}</h2></div>
+    <p class="sub">${status}</p>
+    <div class="lgrid">
+      ${cell("Temperature", v(o && o.temp, 1, "°"), f ? `Forecast ${fmt(f.temp, 1)}°` : "")}
+      ${cell("Humidity", v(o && o.rh, 0, "%"), "")}
+      ${cell("Wind", o && o.wind != null ? `${fmt(o.wind)} <span class="u">km/h ${compass(o.wdir)}</span>` : "–", f ? `Forecast ${fmt(f.wind)} km/h` : "")}
+      ${cell("Gust", v(o && o.gust, 0, ""), f ? `Forecast ${fmt(f.gust)} km/h` : "")}
+      ${cell("Rain this hour", v(o && o.precip, 1, " mm"), "")}
+      ${cell("Updated", o ? hm(ms) : "–", "")}
+    </div>
+    <p class="small">${o ? "Compared with what the forecast said for that hour." : "Readings appear here once your station is uploading to Weather Underground."}</p>`;
 }
 
 function table(H) {

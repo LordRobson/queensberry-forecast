@@ -43,6 +43,25 @@ def ingest_obs():
             log(f"{st}: obs ingest failed: {e}")
 
 
+def live_station(now):
+    """Latest readings from the owner's own station, for the 'Right now' panel. Empty until its feed is running."""
+    cfg = getattr(C, "LIVE_STATION", None)
+    if not cfg:
+        return None
+    out = {"station": cfg["id"], "elev": cfg.get("elev"), "obs": []}
+    key = wu.key_from_env()
+    if not key:
+        return out
+    try:
+        df = wu.recent(cfg["id"], key, days=2)
+        df = df[df["time_utc"] >= now - pd.Timedelta(hours=36)]
+        out["obs"] = [{"t": x.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(x.temp), "rh": r(x.rh, 0), "wind": r(x.wind),
+                       "gust": r(x.gust), "wdir": r(x.wdir, 0), "precip": r(x.precip, 2)} for x in df.itertuples()]
+    except Exception as e:
+        log(f"{cfg['id']}: live readings unavailable: {e}")
+    return out
+
+
 def training_frame(obs_st, hist_blend, now):
     if hist_blend is None or len(obs_st) == 0:
         return pd.DataFrame()
@@ -155,7 +174,7 @@ def obs_combined(obs_adj):
     return out
 
 
-def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None):
+def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None):
     C.SITE.mkdir(parents=True, exist_ok=True)
     (C.SITE / "data").mkdir(exist_ok=True)
     hourly = [hour_row(t, blend.loc[t], qb.loc[t], per_station, fc) for t in qb.index]
@@ -183,6 +202,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
         "hourly": hourly,
         "past": past,
         "obs_qb": obs_qb,
+        "live": live,
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
         "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)
@@ -239,6 +259,8 @@ def main():
     now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
     ingest_obs()
     obs_raw = store.read(OBS_LOG, ["time_utc"])
+    if len(obs_raw):   # stations no longer in use (for example the earlier MetService one) stay out of everything shown
+        obs_raw = obs_raw[obs_raw["station"].isin(C.STATIONS)]
     obs = to_property_height(obs_raw)
 
     fc_all = openmeteo.fetch_forecast()
@@ -265,8 +287,10 @@ def main():
 
     raw_log = store.read(RAW_LOG, ["issue_time", "valid_time"])
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])
+    if len(corr_log):
+        corr_log = corr_log[corr_log["station"].isin(C.STATIONS)]
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
-    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist)
+    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now))
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()

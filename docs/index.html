@@ -79,6 +79,7 @@
   .legend i { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
   .legend i.dash { border-top-style: dashed; }
   .legend i.sq { height: 10px; width: 10px; border: 0; border-radius: 2px; }
+  .legend i.ring { height: 8px; width: 8px; border: 2px solid; border-radius: 50%; }
   .legend i.pt { height: 8px; width: 8px; border: 0; border-radius: 50%; }
   .chart { position: relative; width: 100%; touch-action: pan-y; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -143,14 +144,14 @@
     <h1 id="title">Queensberry Weather</h1>
     <p id="updated">Loading…</p>
   </header>
+  <div id="warn" aria-live="polite"></div>
   <div id="banner"></div>
   <section class="card" id="live" aria-label="Readings from your own station"></section>
+  <section class="card" id="strip"></section>
   <div class="ctl" id="ctl"></div>
   <section class="tiles" id="tiles" aria-label="Next hours at a glance"></section>
-  <div id="warn" aria-live="polite"></div>
   <section class="card" id="story" hidden></section>
   <section class="card" id="chips"></section>
-  <section class="card" id="strip"></section>
   <section class="card"><h2>Temperature</h2><p class="sub"><span class="rng">Next 48 hours</span>. Shaded bands are nights.</p>
     <div class="legend" id="lg-temp"></div><div class="chart" id="ch-temp"></div></section>
   <section class="card"><h2>Wind</h2><p class="sub"><span class="rng">Next 48 hours</span>. Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
@@ -272,7 +273,7 @@ function lineChart(host, cfg) {
   // series
   cfg.series.forEach(s => {
     const pts = s.pts.filter(p => p[1] != null); if (!pts.length) return;
-    if (s.markers) pts.forEach(p => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 3, fill: s.color, stroke: css("--surface"), "stroke-width": 1.5 }, svg));
+    if (s.markers) pts.forEach(p => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: s.hollow ? 3.2 : 3, fill: s.hollow ? css("--surface") : s.color, stroke: s.hollow ? s.color : css("--surface"), "stroke-width": s.hollow ? 1.8 : 1.5 }, svg));
     else el("polyline", { points: pts.map(p => `${sx(p[0])},${sy(p[1])}`).join(" "), fill: "none", stroke: s.color, "stroke-width": s.w || 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": s.dash || "" }, svg);
     if (s.label) { const q = pts[pts.length - 1], tx = el("text", { x: Math.min(sx(q[0]) - 2, W - m.r - 2), y: sy(q[1]) - 4 + (s.ly || 0), "text-anchor": "end", "font-size": 10, fill: s.color }, svg); tx.textContent = s.label; }
   });
@@ -472,6 +473,7 @@ function charts(H, P, all) {
   const nr = nightRuns(x0, x1), hours = A.filter(h => h.ms >= x0).map(h => h.ms), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
   const obsBy = Object.fromEntries(oq.map(o => [o.ms, o]));
   const inX = p => p[0] >= x0;
+  const og = oq.filter(o => o.gust != null).map(o => [o.ms, o.gust]).filter(inX);
   const ot = oq.filter(o => o.temp != null).map(o => [o.ms, o.temp]).filter(inX), ow = oq.filter(o => o.wind != null).map(o => [o.ms, o.wind]).filter(inX);
   const hasObs = ot.length > 0;
   const corr = Object.values(L.stations).some(s => s.active && s.active.length);
@@ -489,9 +491,9 @@ function charts(H, P, all) {
     tipFn: t => { const h = byMs[t]; if (!h) return; const ms = VIEW.models && h.m ? mods.map(m => `${MODEL_STYLE[m].name} ${fmt(h.m.temp[m], 1)}°`).join(" · ") : "";
       return (corr ? `<b>${full(t)}</b>${isPast(t)}<br>Corrected ${fmt(h.temp, 1)}°<br>Raw blend ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})` : `<b>${full(t)}</b><br>${fmt(h.temp, 1)}° (±${fmt(h.temp_sd, 1)} between models)`) + (ms ? `<br><span class="small">${ms}</span>` : "") + `<br>Cloud ${fmt(h.cloud)}%` + obsTip(obsBy[t], "temp"); } });
 
-  legend($("lg-wind"), [{ name: corr ? "Wind (corrected)" : "Wind", color: css("--s1") }, { name: corr ? "Gust (corrected)" : "Gust", color: css("--s2") }].concat(corr ? [{ name: "Raw wind", color: css("--s1"), cls: "dash" }, { name: "Raw gust", color: css("--s2"), cls: "dash" }] : [], modLegend.length ? [{ name: "Each model's wind (grey)", color: css("--ink-2") }] : [], ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
+  legend($("lg-wind"), [{ name: corr ? "Wind (corrected)" : "Wind", color: css("--s1") }, { name: corr ? "Gust (corrected)" : "Gust", color: css("--s2") }].concat(corr ? [{ name: "Raw wind", color: css("--s1"), cls: "dash" }, { name: "Raw gust", color: css("--s2"), cls: "dash" }] : [], modLegend.length ? [{ name: "Each model's wind (grey)", color: css("--ink-2") }] : [], ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : [], og.length ? [{ name: "Observed gust", color: css("--s2"), cls: "ring" }] : []));
   lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust: corrected, raw and observed",
-    series: modLines("wind").concat(corr ? [{ name: "Raw gust", color: css("--s2"), dash: "5 4", pts: A.map(h => [h.ms, h.gust_raw]) }, { name: "Raw wind", color: css("--s1"), dash: "5 4", pts: A.map(h => [h.ms, h.wind_raw]) }] : [], [{ name: "Gust", color: css("--s2"), pts: A.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: A.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }]),
+    series: modLines("wind").concat(corr ? [{ name: "Raw gust", color: css("--s2"), dash: "5 4", pts: A.map(h => [h.ms, h.gust_raw]) }, { name: "Raw wind", color: css("--s1"), dash: "5 4", pts: A.map(h => [h.ms, h.wind_raw]) }] : [], [{ name: "Gust", color: css("--s2"), pts: A.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: A.map(h => [h.ms, h.wind]) }, { name: "Observed gust", color: css("--s2"), markers: true, hollow: true, pts: og }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }]),
     arrows: H.filter((h, i) => i % 3 === 0).map(h => ({ t: h.ms, dir: h.wdir })),
     tipFn: t => { const h = byMs[t]; if (!h) return; const o = obsBy[t];
       const ms = VIEW.models && h.m ? mods.map(m => `${MODEL_STYLE[m].name} ${fmt(h.m.wind[m])}`).join(" · ") : "";

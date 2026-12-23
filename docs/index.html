@@ -140,18 +140,17 @@
 </head>
 <body>
 <main id="app">
+  <div id="warn" aria-live="polite"></div>
   <header>
     <h1 id="title">Queensberry Weather</h1>
     <p id="updated">Loading…</p>
   </header>
-  <div id="warn" aria-live="polite"></div>
   <div id="banner"></div>
   <section class="card" id="live" aria-label="Readings from your own station"></section>
   <section class="card" id="strip"></section>
   <div class="ctl" id="ctl"></div>
   <section class="tiles" id="tiles" aria-label="Next hours at a glance"></section>
   <section class="card" id="story" hidden></section>
-  <section class="card" id="chips"></section>
   <section class="card"><h2>Temperature</h2><p class="sub"><span class="rng">Next 48 hours</span>. Shaded bands are nights.</p>
     <div class="legend" id="lg-temp"></div><div class="chart" id="ch-temp"></div></section>
   <section class="card"><h2>Wind</h2><p class="sub"><span class="rng">Next 48 hours</span>. Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
@@ -163,6 +162,7 @@
   <section class="card"><div class="row"><h2 style="margin:0">Station by station</h2>
     <select id="stm" aria-label="Measure"><option value="temp">Temperature</option><option value="wind">Wind</option><option value="gust">Gusts</option></select></div>
     <p class="sub" id="st-note"></p><div class="legend" id="lg-st"></div><div class="chart" id="ch-st"></div></section>
+  <section class="card" id="chips"></section>
   <section class="card"><details><summary>Table view (every 3 hours)</summary><div class="scroll" id="tbl" style="margin-top:8px"></div></details></section>
   <section class="card"><div class="row"><h2 style="margin:0">How accurate has it been?</h2>
     <select id="bucket" aria-label="Lead time"></select></div>

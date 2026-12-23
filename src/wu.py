@@ -81,6 +81,10 @@ def fetch_day(station, day, key):
             last = e
             time.sleep(2 * (i + 1))
             continue
+        if r.status_code == 429:
+            last = WUError("WU rate limit (429)")
+            time.sleep(20)
+            continue
         if r.status_code == 204:
             return {"observations": []}
         if r.status_code in (401, 403):
@@ -92,14 +96,14 @@ def fetch_day(station, day, key):
     raise WUError(f"WU request failed for {station} {day}: {last}")
 
 
-def recent(station, key, days=2, today=None):
+def recent(station, key, days=2, today=None, pause=0.3):
     """Hourly obs for the last `days` local days (today included), as a long frame with a station column."""
     today = today or datetime.now(ZoneInfo(C.TZ)).date()
     frames = []
     for n in range(days):
         day = today - timedelta(days=n)
         frames.append(parse_hourly(fetch_day(station, day, key)))
-        time.sleep(0.3)
+        time.sleep(pause)
     df = pd.concat([f for f in frames if len(f)]) if any(len(f) for f in frames) else pd.DataFrame(columns=OBS_COLS)
     if len(df) == 0:
         return pd.DataFrame(columns=["time_utc", "station"] + OBS_COLS)

@@ -15,10 +15,16 @@ LOCATION = {"name": "Queensberry, Wanaka", "lat": -44.80, "lon": 169.31, "elev":
 # Observation stations used as ground truth. Each gets its own bias correction; the Queensberry forecast is the
 # weighted mean of them. OBS_SOURCE picks the adapter: "metservice" (MetService Weather Stations API, key MET_API_KEY)
 # or "wu" (Weather Underground, key WU_API_KEY).
-OBS_SOURCE = "metservice"
+OBS_SOURCE = "wu"
 STATIONS = {
-    "NZCLX": {"weight": 1.0},     # Cluden Hill (WMO 93822), 445 m, ~15 km east of the forecast point
+    # elev = station height in metres. Temperature and dew point are shifted to the property height (LAPSE) before
+    # fitting, so a lower station does not drag the Queensberry forecast warm. weight = share of the final forecast.
+    "ICROMW58": {"weight": 1.0, "elev": 480},
+    "ICROMW66": {"weight": 1.0, "elev": 462},
+    "ICROMW76": {"weight": 0.5, "elev": 341},
+    # "ICROMW99": own station (WS3900, 500 m). Add it here with weight 2.0 once it uploads outdoor data.
 }
+LAPSE = 6.5 / 1000   # degrees C per metre, same rate Open-Meteo uses for its elevation downscaling
 # While False, observations are logged and scored but never used to adjust the forecast.
 # On from 2026-12-17 using Cluden Hill only (closest match in altitude); Wanaka AWS (NZWFA, 348 m, lakeside) was left out.
 APPLY_CORRECTIONS = True

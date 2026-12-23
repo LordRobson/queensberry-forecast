@@ -200,7 +200,7 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
     monkeypatch.setattr(openmeteo, "fetch_history", lambda a, b: pd.DataFrame(hist_cols))
     monkeypatch.setenv("WU_API_KEY", "test")
 
-    def fake_recent(st, key):
+    def fake_recent(st, key, **kw):
         o = obs.copy()
         o.insert(0, "station", st)
         return o.reset_index()

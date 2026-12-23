@@ -34,7 +34,9 @@ def ingest_obs():
                 known = len(have[have["station"] == st]) if len(have) else 0
                 new = metservice.recent(st, key, days=2 if known else 60)
             else:
-                new = wu.recent(st, key)
+                # WU allows ~30 calls a minute: backfill slowly the first time, top up quickly afterwards
+                known = len(have[have["station"] == st]) if len(have) else 0
+                new = wu.recent(st, key, days=2 if known else C.TRAIN_DAYS, pause=0.3 if known else 2.2)
             store.append(OBS_LOG, new, ["time_utc", "station"], ["time_utc"])
             log(f"{st}: {len(new)} hourly obs fetched")
         except Exception as e:  # one bad station must not stop the run
@@ -47,6 +49,17 @@ def training_frame(obs_st, hist_blend, now):
     o = obs_st.set_index("time_utc")[wu.OBS_COLS].add_prefix("o_")
     tr = hist_blend.join(o, how="inner")
     return tr[tr.index >= now - pd.Timedelta(days=C.TRAIN_DAYS)]
+
+
+def to_property_height(obs):
+    """Shift station temperature and dew point to the property elevation so stations at other heights are comparable."""
+    if not len(obs):
+        return obs
+    obs = obs.copy()
+    shift = obs["station"].map(lambda s: (C.STATIONS.get(s, {}).get("elev", C.LOCATION["elev"]) - C.LOCATION["elev"]) * C.LAPSE)
+    for c in ("temp", "dew"):
+        obs[c] = obs[c] + shift   # station below the property is warmer: shift is negative, so this cools it
+    return obs
 
 
 def combine(per_station):
@@ -162,7 +175,8 @@ def main():
     C.DATA.mkdir(exist_ok=True)
     now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
     ingest_obs()
-    obs = store.read(OBS_LOG, ["time_utc"])
+    obs_raw = store.read(OBS_LOG, ["time_utc"])
+    obs = to_property_height(obs_raw)
 
     fc_all = openmeteo.fetch_forecast()
     fc = fc_all[(fc_all.index > now) & (fc_all.index <= now + pd.Timedelta(hours=C.FORECAST_HOURS))]
@@ -188,7 +202,7 @@ def main():
     raw_log = store.read(RAW_LOG, ["issue_time", "valid_time"])
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
-    build_site(now, fc, blend, per_station, qb, correctors, obs)
+    build_site(now, fc, blend, per_station, qb, correctors, obs_raw)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()

@@ -88,38 +88,101 @@ def r(x, n=1):
     return None if x is None or pd.isna(x) else round(float(x), n)
 
 
-def build_site(now, fc, blend, per_station, qb, correctors, obs):
+MODEL_VARS = ["temp", "wind", "gust"]
+
+
+def models_at(raw, t):
+    """Each model's own raw value for temp, wind and gust at time t, for the 'show each model' lines."""
+    out = {}
+    for v in MODEL_VARS:
+        d = {}
+        for m in C.MODELS:
+            col = f"{v}|{m}"
+            if raw is not None and col in raw.columns and t in raw.index:
+                d[m] = r(raw.loc[t, col])
+        out[v] = d
+    return out
+
+
+def hour_row(t, b, q, per_station, raw):
+    return {
+        "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "temp_raw": r(b["temp"]), "temp": r(q["temp"]), "temp_sd": r(b["temp_sd"]),
+        "wind_raw": r(b["wind"]), "wind": r(q["wind"]),
+        "gust_raw": r(b["gust"]), "gust": r(q["gust"]),
+        "wdir_raw": r(b["wdir"], 0), "wdir": r(q["wdir"], 0),
+        "cloud": r(b["cloud"], 0), "rain_mm": r(b["precip"], 2),
+        "p_rain_raw": r(b["p_rain_raw"], 2), "p_rain": r(q["p_rain"], 2),
+        "frost": frost_level(q["temp"], q["wind"], b["cloud"] if pd.notna(b["cloud"]) else 50),
+        "stations": {s: {"temp": r(per_station[s].loc[t, "temp"]), "wind": r(per_station[s].loc[t, "wind"]),
+                         "gust": r(per_station[s].loc[t, "gust"])} for s in per_station},
+        "m": models_at(raw, t),
+    }
+
+
+def build_past(now, hist_raw, hist, correctors, hours=24):
+    """What the corrected models say for the last `hours` hours (re-run on archived model data), so the charts can show
+    forecast and observation side by side and the live panel can say how far a reading is from the forecast."""
+    if hist is None or not len(hist) or not correctors:
+        return []
+    h = hist[(hist.index > now - pd.Timedelta(hours=hours)) & (hist.index <= now)]
+    if not len(h):
+        return []
+    per = {s: c.apply(h) for s, c in correctors.items()}
+    qb = combine(per)
+    return [hour_row(t, h.loc[t], qb.loc[t], per, hist_raw) for t in qb.index]
+
+
+def obs_combined(obs_adj):
+    """Weighted station average per hour, with temperature and dew point already shifted to the property height."""
+    out = []
+    if not len(obs_adj):
+        return out
+    for t, g in obs_adj.groupby("time_utc"):
+        w = g["station"].map(lambda s: C.STATIONS.get(s, {}).get("weight", 1.0)).astype(float)
+        row = {"t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "n": int(len(g))}
+        for v in ["temp", "wind", "gust"]:
+            ok = g[v].notna()
+            row[v] = r((g.loc[ok, v] * w[ok]).sum() / w[ok].sum()) if ok.any() else None
+        ok = g["wdir"].notna()
+        if ok.any():
+            u = (np.sin(np.deg2rad(g.loc[ok, "wdir"])) * w[ok]).sum()
+            c = (np.cos(np.deg2rad(g.loc[ok, "wdir"])) * w[ok]).sum()
+            row["wdir"] = r((np.degrees(np.arctan2(u, c)) + 360) % 360, 0)
+        else:
+            row["wdir"] = None
+        out.append(row)
+    return out
+
+
+def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None):
     C.SITE.mkdir(parents=True, exist_ok=True)
     (C.SITE / "data").mkdir(exist_ok=True)
-    hourly = []
-    for t in qb.index:
-        b, q = blend.loc[t], qb.loc[t]
-        hourly.append({
-            "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "temp_raw": r(b["temp"]), "temp": r(q["temp"]), "temp_sd": r(b["temp_sd"]),
-            "wind_raw": r(b["wind"]), "wind": r(q["wind"]),
-            "gust_raw": r(b["gust"]), "gust": r(q["gust"]),
-            "wdir_raw": r(b["wdir"], 0), "wdir": r(q["wdir"], 0),
-            "cloud": r(b["cloud"], 0), "rain_mm": r(b["precip"], 2),
-            "p_rain_raw": r(b["p_rain_raw"], 2), "p_rain": r(q["p_rain"], 2),
-            "frost": frost_level(q["temp"], q["wind"], b["cloud"] if pd.notna(b["cloud"]) else 50),
-            "stations": {s: {"temp": r(per_station[s].loc[t, "temp"]), "wind": r(per_station[s].loc[t, "wind"]),
-                             "gust": r(per_station[s].loc[t, "gust"])} for s in per_station},
-        })
+    hourly = [hour_row(t, blend.loc[t], qb.loc[t], per_station, fc) for t in qb.index]
     recent = {}
     if len(obs) and C.OBS_SOURCE != "metservice":   # MetService terms: raw observations are never republished
         cutoff = now - pd.Timedelta(hours=36)
+        adj_t = to_property_height(obs).set_index(["time_utc", "station"])["temp"]
         for st, g in obs[obs["time_utc"] >= cutoff].groupby("station"):
-            recent[st] = [{"t": row.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(row.temp), "wind": r(row.wind),
+            recent[st] = [{"t": row.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(row.temp),
+                           "temp_adj": r(adj_t.get((row.time_utc, st))), "wind": r(row.wind),
                            "gust": r(row.gust), "wdir": r(row.wdir, 0), "precip": r(row.precip, 2)}
                           for row in g.itertuples()]
+    obs_qb = []
+    if len(obs) and C.OBS_SOURCE != "metservice":
+        adj = to_property_height(obs)
+        obs_qb = obs_combined(adj[adj["time_utc"] >= now - pd.Timedelta(hours=36)])
+    past = build_past(now, hist_raw, hist, correctors) if C.OBS_SOURCE != "metservice" else []   # MetService terms
     latest = {
         "generated_at": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
         "issue_time": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "location": C.LOCATION, "tz": C.TZ,
         "models": list(C.MODELS),
-        "stations": {s: {"weight": C.STATIONS[s]["weight"], **correctors[s].summary()} for s in per_station},
+        "stations": {s: {"weight": C.STATIONS[s]["weight"], "elev": C.STATIONS[s].get("elev"), "own": bool(C.STATIONS[s].get("own")),
+                         **correctors[s].summary()} for s in per_station},
         "hourly": hourly,
+        "past": past,
+        "obs_qb": obs_qb,
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
         "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)
@@ -183,10 +246,11 @@ def main():
     blend = openmeteo.blend(fc)
 
     try:
-        hist = openmeteo.blend(openmeteo.fetch_history(now - pd.Timedelta(days=C.TRAIN_DAYS), now))
+        hist_raw = openmeteo.fetch_history(now - pd.Timedelta(days=C.TRAIN_DAYS), now)
+        hist = openmeteo.blend(hist_raw)
     except Exception as e:
         log(f"history fetch failed, corrections stay at last known state (identity): {e}")
-        hist = None
+        hist_raw, hist = None, None
 
     per_station, correctors = {}, {}
     for st in C.STATIONS:
@@ -202,7 +266,7 @@ def main():
     raw_log = store.read(RAW_LOG, ["issue_time", "valid_time"])
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
-    build_site(now, fc, blend, per_station, qb, correctors, obs_raw)
+    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()

@@ -211,6 +211,9 @@ def test_end_to_end_with_stubbed_network(tmp_path, monkeypatch):
     latest = json.loads((site / "data" / "latest.json").read_text())
     assert len(latest["hourly"]) == C.FORECAST_HOURS
     assert latest["stations"]["ICROMW58"]["n_train"] > 100
+    assert latest["hourly"][0]["m"]["temp"].keys() == set(C.MODELS)          # per-model lines for the chart
+    assert 0 < len(latest["past"]) <= 24 and "ICROMW58" in latest["past"][0]["stations"]
+    assert latest["obs_qb"] and latest["obs_qb"][0]["n"] >= 1
     assert (site / "index.html").exists()
     assert (C.DATA / "forecast_raw_log.csv").exists() and (C.DATA / "forecast_corr_log.csv").exists()
     # a second run in the same slot must not duplicate the snapshot

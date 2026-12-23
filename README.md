@@ -35,6 +35,16 @@ lower station does not make the Queensberry forecast too warm.
 
 Cloud cover is the raw model average. It will be corrected from the WS69 solar sensor once the own station reports.
 
+### Dashboard
+
+- **Right now** (top): the weighted station average at 500 m next to what the forecast said for that hour, then each
+  station's latest reading with a flag when it is well off the forecast. Your own station (`own` in `STATIONS`) is listed first.
+- **Next 24 h / 48 h** toggle and a **Show each model** switch (both remembered on the phone). Charts also show the last
+  12-24 h so forecast and observations can be compared; the past part of each line is the corrected forecast re-run on archived model data.
+- **What the local correction is doing**: corrected minus raw, overnight and daytime temperature, wind, gusts, rain chance.
+- **Hour by hour** scrolling strip, and **Station by station** chart (each station's own forecast line against its readings).
+- Temperature, wind and rain charts show corrected, raw blend, each model, model spread and observations together.
+
 The dashboard also shows official MetService warnings for Otago (attributed, CC BY 4.0), a written 48-hour summary,
 charts with raw models dashed beside corrected values, and a wind-direction fingerprint.
 
@@ -78,6 +88,6 @@ MetService data. Readings in `data/obs_log.csv` are not committed (git-ignored, 
 | `src/verify.py` | scorecard |
 | `src/narrative.py` | written 48-hour summary |
 | `src/smoke.py`, `src/bootstrap.py`, `src/met_probe.py` | first-run and probe tools |
-| `docs/index.html` | dashboard (copied to the published site each run) |
+| `docs/index.html` | dashboard (reads `data/latest.json`: `hourly`, `past`, `obs_qb`, `recent_obs`) (copied to the published site each run) |
 | `data/` | append-only CSV logs (raw forecasts, corrected forecasts, scorecard history) |
 | `tests/` | offline tests on synthetic data: `python -m pytest -q tests` |

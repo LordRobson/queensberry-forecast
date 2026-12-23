@@ -100,6 +100,33 @@
   .small { font-size: 12.5px; color: var(--ink-2); }
   .obs { display: grid; gap: 4px; font-size: 13px; }
   .obs span { color: var(--ink-2); }
+  .ctl { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
+  .seg button { font: inherit; font-size: 13px; padding: 7px 14px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
+  .chk { font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+  .chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 13px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; background: var(--page); }
+  .hstrip { display: flex; gap: 2px; overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+  .hc { flex: none; width: 50px; text-align: center; font-size: 12.5px; border-radius: 8px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+  .hc.n { background: var(--night); }
+  .hc .hd { font-size: 11px; font-weight: 650; height: 14px; }
+  .hc .ht { color: var(--ink-2); font-size: 11.5px; }
+  .hc .hv { font-size: 16px; font-weight: 650; margin: 2px 0 0; }
+  .hc .hf { height: 14px; font-size: 11px; }
+  .hc .harr { width: 16px; height: 16px; color: var(--ink-2); display: block; margin: 0 auto; }
+  .hc .hw { font-weight: 600; } .hc .hg { color: var(--ink-2); }
+  .hc .hr { margin: 4px 5px 0; border-radius: 4px; height: 22px; position: relative; overflow: hidden; background: var(--grid); }
+  .hc .hr::before { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: var(--p); background: var(--band); }
+  .hc .hr span { position: relative; font-size: 11px; line-height: 22px; }
+  #live .lhead { display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }
+  #live .lbig { font-size: 34px; font-weight: 650; letter-spacing: -.02em; }
+  #live .lrows { display: grid; gap: 8px; }
+  #live .lr { border-top: 1px solid var(--grid); padding-top: 6px; }
+  #live .lr.stale { opacity: .65; }
+  #live .lt { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; } #live .lt span { color: var(--ink-2); }
+  #live .lv { display: flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--ink-2); }
+  #live .big2 { font-size: 20px; font-weight: 650; color: var(--ink); }
   footer { font-size: 12px; color: var(--ink-2); text-align: center; padding: 4px 0 0; }
 </style>
 </head>
@@ -112,16 +139,22 @@
   <div id="warn" aria-live="polite"></div>
   <section class="card" id="story" hidden></section>
   <div id="banner"></div>
-  <section class="tiles" id="tiles" aria-label="Next 48 hours at a glance"></section>
-  <section class="card"><h2>Temperature</h2><p class="sub">Next 48 hours. Shaded bands are nights.</p>
+  <section class="card" id="live" aria-label="Latest station readings"></section>
+  <div class="ctl" id="ctl"></div>
+  <section class="tiles" id="tiles" aria-label="Next hours at a glance"></section>
+  <section class="card" id="chips"></section>
+  <section class="card" id="strip"></section>
+  <section class="card"><h2>Temperature</h2><p class="sub"><span class="rng">Next 48 hours</span>. Shaded bands are nights.</p>
     <div class="legend" id="lg-temp"></div><div class="chart" id="ch-temp"></div></section>
-  <section class="card"><h2>Wind</h2><p class="sub">Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
+  <section class="card"><h2>Wind</h2><p class="sub"><span class="rng">Next 48 hours</span>. Speed and gusts in km/h. Arrows show where the wind is blowing toward.</p>
     <div class="legend" id="lg-wind"></div><div class="chart" id="ch-wind"></div></section>
   <section class="card"><h2>Rain chance</h2><p class="sub">Chance of a wet hour (0.2 mm or more), best 3-hour window.</p>
     <div class="legend" id="lg-rain"></div><div class="chart" id="ch-rain"></div></section>
   <section class="card"><h2>Cloud cover</h2><p class="sub">Share of sky covered, average of the three models. Clear skies at night make frost more likely.</p>
     <div class="legend" id="lg-cloud"></div><div class="chart" id="ch-cloud"></div></section>
-  <section class="card"><h2>Right now</h2><div class="obs" id="obs"></div></section>
+  <section class="card"><div class="row"><h2 style="margin:0">Station by station</h2>
+    <select id="stm" aria-label="Measure"><option value="temp">Temperature</option><option value="wind">Wind</option><option value="gust">Gusts</option></select></div>
+    <p class="sub" id="st-note"></p><div class="legend" id="lg-st"></div><div class="chart" id="ch-st"></div></section>
   <section class="card"><details><summary>Table view (every 3 hours)</summary><div class="scroll" id="tbl" style="margin-top:8px"></div></details></section>
   <section class="card"><div class="row"><h2 style="margin:0">How accurate has it been?</h2>
     <select id="bucket" aria-label="Lead time"></select></div>
@@ -233,7 +266,8 @@ function lineChart(host, cfg) {
   cfg.series.forEach(s => {
     const pts = s.pts.filter(p => p[1] != null); if (!pts.length) return;
     if (s.markers) pts.forEach(p => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 3, fill: s.color, stroke: css("--surface"), "stroke-width": 1.5 }, svg));
-    else el("polyline", { points: pts.map(p => `${sx(p[0])},${sy(p[1])}`).join(" "), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": s.dash || "" }, svg);
+    else el("polyline", { points: pts.map(p => `${sx(p[0])},${sy(p[1])}`).join(" "), fill: "none", stroke: s.color, "stroke-width": s.w || 2, "stroke-linejoin": "round", "stroke-linecap": "round", "stroke-dasharray": s.dash || "" }, svg);
+    if (s.label) { const q = pts[pts.length - 1], tx = el("text", { x: Math.min(sx(q[0]) - 2, W - m.r - 2), y: sy(q[1]) - 4 + (s.ly || 0), "text-anchor": "end", "font-size": 10, fill: s.color }, svg); tx.textContent = s.label; }
   });
   // direction arrows
   (cfg.arrows || []).forEach(a => {
@@ -337,8 +371,15 @@ async function init() {
   addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; clearTimeout(t); t = setTimeout(render, 150); });
 }
 
+// ---- view state (remembered per phone, never required)
+const VIEW = { hrs: 24, models: true, stm: "temp" };
+try { Object.assign(VIEW, JSON.parse(localStorage.getItem("qbview") || "{}")); } catch (e) {}
+const saveView = () => { try { localStorage.setItem("qbview", JSON.stringify(VIEW)); } catch (e) {} };
+
 function render() {
-  const H = L.hourly.map(h => ({ ...h, ms: Date.parse(h.t) }));
+  const all = L.hourly.map(h => ({ ...h, ms: Date.parse(h.t) }));
+  const P = (L.past || []).map(h => ({ ...h, ms: Date.parse(h.t) }));
+  const now = Date.parse(L.issue_time), H = all.filter(h => h.ms <= now + VIEW.hrs * 36e5);
   const gen = Date.parse(L.generated_at), age = (Date.now() - gen) / 36e5;
   $("title").textContent = L.location.name;
   $("updated").textContent = `Updated ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
@@ -350,9 +391,16 @@ function render() {
     ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
     : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
 
-  warnings(); story(); tiles(H); charts(H); obsNow(); table(H); scoreboard(); local();
-  $("foot").textContent = "Free data: Open-Meteo models, local station observations when connected. Corrections are statistical and re-scored every run." +
+  controls(); warnings(); story(); live(all, P); tiles(H); chips(H, anyCorr); strip(H); charts(H, P, all); stationChart(all, P); table(all); scoreboard(); local();
+  $("foot").textContent = "Free data: Open-Meteo models, Weather Underground station observations. Corrections are statistical and re-scored every run." +
     (Wn ? " Warnings: © Meteorological Service of New Zealand Limited, licensed CC BY 4.0, shown as published from MetService's official feed. MetService does not endorse this site." : "");
+}
+
+function controls() {
+  $("ctl").innerHTML = `<div class="seg" role="group" aria-label="Forecast range">${[24, 48].map(h => `<button type="button" data-h="${h}" aria-pressed="${VIEW.hrs === h}">Next ${h} h</button>`).join("")}</div>
+    <label class="chk"><input type="checkbox" id="mchk" ${VIEW.models ? "checked" : ""}> Show each model</label>`;
+  $("ctl").querySelectorAll("button").forEach(b => b.onclick = () => { VIEW.hrs = +b.dataset.h; saveView(); render(); });
+  $("mchk").onchange = e => { VIEW.models = e.target.checked; saveView(); render(); };
 }
 
 function windows(H, test) {
@@ -372,7 +420,7 @@ function tiles(H) {
   else st = `<span class="status"><span class="dot" style="background:var(--good)"></span>No frost expected</span>`;
   const diff = lo.temp_raw != null ? lo.temp - lo.temp_raw : null;
   $("tiles").innerHTML = `
-    <div class="tile"><div class="lbl">Temperature, next 48 h</div>
+    <div class="tile"><div class="lbl">Temperature, next ${VIEW.hrs} h</div>
       <div class="hl"><span class="big">${fmt(hi.temp, 1)}°</span><span class="note"><b>High</b><br>${full(hi.ms).replace(":00", "")}</span></div>
       <div class="hl"><span class="big">${fmt(lo.temp, 1)}°</span><span class="note"><b>Low</b><br>${full(lo.ms).replace(":00", "")}</span></div>
       ${diff != null && Math.abs(diff) >= 0.3 ? `<div class="note">Raw models say low ${fmt(lo.temp_raw, 1)}°</div>` : ""}</div>
@@ -399,48 +447,130 @@ function obsAvg(key) {
   return Object.entries(by).map(([t, v]) => [Date.parse(t), v.reduce((a, b) => a + b, 0) / v.length]).sort((a, b) => a[0] - b[0]);
 }
 
-function charts(H) {
+const MODEL_STYLE = { ecmwf: { name: "ECMWF", dash: "" }, icon: { name: "ICON", dash: "2 3" }, gfs: { name: "GFS", dash: "7 3 1 3" } };
+const stColor = i => [css("--s1"), css("--s2"), css("--s3"), css("--ink")][i % 4];
+
+function charts(H, P, all) {
   const now = Date.parse(L.issue_time), x1 = H[H.length - 1].ms;
-  // Leave room for the past 24 h only when there are station observations to draw there; otherwise start just before "now".
-  const allT = obsAvg("temp"), allW = obsAvg("wind"), x0 = now - (allT.length || allW.length ? 24 : 3) * 36e5;
-  const nr = nightRuns(x0, x1), hours = H.map(h => h.ms), byMs = Object.fromEntries(H.map(h => [h.ms, h]));
-  const ot = allT.filter(p => p[0] >= x0), ow = allW.filter(p => p[0] >= x0);
+  const A = P.concat(H);                                           // past re-run + forecast, one continuous line
+  const oq = (L.obs_qb || []).map(o => ({ ...o, ms: Date.parse(o.t) }));
+  const back = oq.length || P.length ? (VIEW.hrs === 24 ? 12 : 24) : 3, x0 = now - back * 36e5;
+  const nr = nightRuns(x0, x1), hours = A.filter(h => h.ms >= x0).map(h => h.ms), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
+  const obsBy = Object.fromEntries(oq.map(o => [o.ms, o]));
+  const inX = p => p[0] >= x0;
+  const ot = oq.filter(o => o.temp != null).map(o => [o.ms, o.temp]).filter(inX), ow = oq.filter(o => o.wind != null).map(o => [o.ms, o.wind]).filter(inX);
   const hasObs = ot.length > 0;
-  const corr = Object.values(L.stations).some(s => s.active && s.active.length);   // false in raw-model mode
+  const corr = Object.values(L.stations).some(s => s.active && s.active.length);
+  const mods = Object.keys(MODEL_STYLE).filter(m => L.models.includes(m));
+  const modLines = v => VIEW.models ? mods.map((m, i) => ({ name: MODEL_STYLE[m].name, label: MODEL_STYLE[m].name, ly: i * 11 - 11, color: css("--ink-2"), w: 1.2, dash: MODEL_STYLE[m].dash, pts: A.filter(h => h.m && h.m[v] && h.m[v][m] != null).map(h => [h.ms, h.m[v][m]]) })) : [];
+  const modLegend = VIEW.models ? [{ name: "Each model: ECMWF solid, ICON dotted, GFS dash-dot", color: css("--ink-2") }] : [];
+  const obsTip = (o, k) => o && o[k] != null ? `<br><span style="color:${css("--s3")}">●</span> Observed ${fmt(o[k], k === "temp" ? 1 : 0)}${k === "temp" ? "°" : " km/h"}${o.n ? ` (${o.n} stn)` : ""}` : "";
+  const isPast = t => t <= now ? " <i>(forecast re-run on past data)</i>" : "";
 
-  legend($("lg-temp"), (corr ? [{ name: "Corrected", color: css("--s1") }, { name: "Raw model blend", color: css("--s2"), cls: "dash" }] : [{ name: "Model blend (ECMWF, ICON, GFS)", color: css("--s1") }]).concat([{ name: "Model spread", color: css("--band"), cls: "sq" }], hasObs ? [{ name: "Station average (observed)", color: css("--s3"), cls: "pt" }] : []));
-  lineChart($("ch-temp"), { x0, x1, now, hours, nightRuns: nr, aria: corr ? "Temperature forecast, corrected and raw, next 48 hours" : "Temperature forecast, model blend, next 48 hours",
-    series: (corr ? [{ name: "Raw", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.temp_raw]) }] : []).concat([{ name: "Corrected", color: css("--s1"), pts: H.map(h => [h.ms, h.temp]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ot }]),
-    band: { pts: H.filter(h => h.temp_sd != null).map(h => [h.ms, h.temp_raw - h.temp_sd, h.temp_raw + h.temp_sd]) },
+  legend($("lg-temp"), (corr ? [{ name: "Corrected", color: css("--s1") }, { name: "Raw model blend", color: css("--s2"), cls: "dash" }] : [{ name: "Model blend (ECMWF, ICON, GFS)", color: css("--s1") }]).concat(modLegend, [{ name: "Model spread", color: css("--band"), cls: "sq" }], hasObs ? [{ name: "Observed, station average at 500 m", color: css("--s3"), cls: "pt" }] : []));
+  lineChart($("ch-temp"), { x0, x1, now, hours, nightRuns: nr, aria: "Temperature: corrected, raw and observed",
+    series: modLines("temp").concat(corr ? [{ name: "Raw", color: css("--s2"), dash: "5 4", pts: A.map(h => [h.ms, h.temp_raw]) }] : [], [{ name: "Corrected", color: css("--s1"), pts: A.map(h => [h.ms, h.temp]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ot }]),
+    band: { pts: A.filter(h => h.temp_sd != null).map(h => [h.ms, h.temp_raw - h.temp_sd, h.temp_raw + h.temp_sd]) },
     ref: { v: 0, label: "0° frost" },
-    tipFn: t => { const h = byMs[t]; return h && (corr ? `<b>${full(t)}</b><br>Corrected ${fmt(h.temp, 1)}°<br>Raw ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})<br>Cloud ${fmt(h.cloud)}%` : `<b>${full(t)}</b><br>${fmt(h.temp, 1)}° (±${fmt(h.temp_sd, 1)} between models)<br>Cloud ${fmt(h.cloud)}%`); } });
+    tipFn: t => { const h = byMs[t]; if (!h) return; const ms = VIEW.models && h.m ? mods.map(m => `${MODEL_STYLE[m].name} ${fmt(h.m.temp[m], 1)}°`).join(" · ") : "";
+      return (corr ? `<b>${full(t)}</b>${isPast(t)}<br>Corrected ${fmt(h.temp, 1)}°<br>Raw blend ${fmt(h.temp_raw, 1)}° (±${fmt(h.temp_sd, 1)})` : `<b>${full(t)}</b><br>${fmt(h.temp, 1)}° (±${fmt(h.temp_sd, 1)} between models)`) + (ms ? `<br><span class="small">${ms}</span>` : "") + `<br>Cloud ${fmt(h.cloud)}%` + obsTip(obsBy[t], "temp"); } });
 
-  legend($("lg-wind"), [{ name: corr ? "Wind (corrected)" : "Wind", color: css("--s1") }, { name: corr ? "Gust (corrected)" : "Gust", color: css("--s2") }].concat(corr ? [{ name: "Raw wind", color: css("--s1"), cls: "dash" }, { name: "Raw gust", color: css("--s2"), cls: "dash" }] : []).concat(ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
-  lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust forecast, next 48 hours",
-    series: (corr ? [{ name: "Raw gust", color: css("--s2"), dash: "5 4", pts: H.map(h => [h.ms, h.gust_raw]) }, { name: "Raw wind", color: css("--s1"), dash: "5 4", pts: H.map(h => [h.ms, h.wind_raw]) }] : []).concat([{ name: "Gust", color: css("--s2"), pts: H.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: H.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }]),
+  legend($("lg-wind"), [{ name: corr ? "Wind (corrected)" : "Wind", color: css("--s1") }, { name: corr ? "Gust (corrected)" : "Gust", color: css("--s2") }].concat(corr ? [{ name: "Raw wind", color: css("--s1"), cls: "dash" }, { name: "Raw gust", color: css("--s2"), cls: "dash" }] : [], modLegend.length ? [{ name: "Each model's wind (grey)", color: css("--ink-2") }] : [], ow.length ? [{ name: "Observed wind", color: css("--s3"), cls: "pt" }] : []));
+  lineChart($("ch-wind"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, aria: "Wind speed and gust: corrected, raw and observed",
+    series: modLines("wind").concat(corr ? [{ name: "Raw gust", color: css("--s2"), dash: "5 4", pts: A.map(h => [h.ms, h.gust_raw]) }, { name: "Raw wind", color: css("--s1"), dash: "5 4", pts: A.map(h => [h.ms, h.wind_raw]) }] : [], [{ name: "Gust", color: css("--s2"), pts: A.map(h => [h.ms, h.gust]) }, { name: "Wind", color: css("--s1"), pts: A.map(h => [h.ms, h.wind]) }, { name: "Observed", color: css("--s3"), markers: true, pts: ow }]),
     arrows: H.filter((h, i) => i % 3 === 0).map(h => ({ t: h.ms, dir: h.wdir })),
-    tipFn: t => { const h = byMs[t]; return h && `<b>${full(t)}</b><br>${corr ? "Corrected " : ""}Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}`; } });
+    tipFn: t => { const h = byMs[t]; if (!h) return; const o = obsBy[t];
+      const ms = VIEW.models && h.m ? mods.map(m => `${MODEL_STYLE[m].name} ${fmt(h.m.wind[m])}`).join(" · ") : "";
+      return `<b>${full(t)}</b>${isPast(t)}<br>${corr ? "Corrected " : ""}Wind ${fmt(h.wind)} km/h from ${compass(h.wdir)}<br>Gust ${fmt(h.gust)} km/h<br>Raw ${fmt(h.wind_raw)} / ${fmt(h.gust_raw)} from ${compass(h.wdir_raw)}` + (ms ? `<br><span class="small">${ms}</span>` : "") + (o && o.wind != null ? `<br><span style="color:${css("--s3")}">●</span> Observed ${fmt(o.wind)} (gust ${fmt(o.gust)}) from ${compass(o.wdir)}` : ""); } });
 
   legend($("lg-cloud"), [{ name: "Cloud cover (%)", color: css("--s1") }]);
-  lineChart($("ch-cloud"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, ymax: 100, h: 170, aria: "Cloud cover forecast, next 48 hours",
-    series: [{ name: "Cloud", color: css("--s1"), pts: H.filter(h => h.cloud != null).map(h => [h.ms, h.cloud]) }],
+  lineChart($("ch-cloud"), { x0, x1, now, hours, nightRuns: nr, ymin: 0, ymax: 100, h: 170, aria: "Cloud cover forecast",
+    series: [{ name: "Cloud", color: css("--s1"), pts: A.filter(h => h.cloud != null).map(h => [h.ms, h.cloud]) }],
     tipFn: t => { const h = byMs[t]; return h && h.cloud != null && `<b>${full(t)}</b><br>Cloud ${fmt(h.cloud)}% (${h.cloud < 20 ? "clear" : h.cloud < 45 ? "partly cloudy" : h.cloud < 75 ? "mostly cloudy" : "overcast"})`; } });
 
   legend($("lg-rain"), [{ name: corr ? "Chance of rain (corrected)" : "Chance of rain", color: css("--s1"), cls: "sq" }].concat(corr ? [{ name: "Raw models", color: css("--s2"), cls: "dash" }] : []));
   const bars = []; for (let i = 0; i < H.length; i += 3) {
     const g = H.slice(i, i + 3), p = Math.max(...g.map(h => h.p_rain ?? 0)), p0 = Math.max(...g.map(h => h.p_rain_raw ?? 0)), mm = g.reduce((s, h) => s + (h.rain_mm || 0), 0);
-    bars.push({ t: g[0].ms - 36e5 * 0, p, p0: corr ? p0 : null, tip: `<b>${full(g[0].ms)} – ${hm(g[g.length - 1].ms)}</b><br>${fmt(p * 100)}% chance${corr ? ` (raw models ${fmt(p0 * 100)}%)` : ""}<br>~${fmt(mm, 1)} mm (raw)` });
+    bars.push({ t: g[0].ms, p, p0: corr ? p0 : null, tip: `<b>${full(g[0].ms)} – ${hm(g[g.length - 1].ms)}</b><br>${fmt(p * 100)}% chance${corr ? ` (raw models ${fmt(p0 * 100)}%)` : ""}<br>~${fmt(mm, 1)} mm (raw)` });
   }
   barChart($("ch-rain"), { x0: H[0].ms, x1: H[H.length - 1].ms + 36e5, bars, aria: "Chance of rain in 3-hour windows" });
+  document.querySelectorAll(".rng").forEach(e => e.textContent = `Next ${VIEW.hrs} hours` + (back > 3 ? `, plus the last ${back} h for comparison` : ""));
 }
 
-function obsNow() {
-  const rows = Object.entries(L.recent_obs).map(([st, arr]) => {
-    const o = arr.filter(x => x.temp != null).slice(-1)[0]; if (!o) return `<div><b>${st}</b> <span>no recent data</span></div>`;
-    const age = (Date.now() - Date.parse(o.t)) / 36e5;
-    return `<div><b>${st}</b> ${fmt(o.temp, 1)}° · ${fmt(o.wind)} km/h ${compass(o.wdir)} (gust ${fmt(o.gust)}) <span>· ${age < 1.5 ? "just now" : age.toFixed(0) + " h ago"}</span></div>`;
+// per-station forecast (line) against what that station recorded (dots)
+function stationChart(all, P) {
+  const sts = Object.keys(L.stations), now = Date.parse(L.issue_time), A = P.concat(all.filter(h => h.ms <= now + VIEW.hrs * 36e5));
+  const back = VIEW.hrs === 24 ? 12 : 24, x0 = now - back * 36e5, x1 = A[A.length - 1].ms;
+  const sel = $("stm"); sel.value = VIEW.stm; sel.onchange = () => { VIEW.stm = sel.value; saveView(); stationChart(all, P); };
+  const m = VIEW.stm, unit = m === "temp" ? "°" : " km/h", okey = m === "temp" ? "temp_adj" : m;
+  const obs = {}; sts.forEach(s => obs[s] = Object.fromEntries(((L.recent_obs || {})[s] || []).map(o => [Date.parse(o.t), o])));
+  const lab = s => (L.stations[s].own ? "Your station " : "") + s + (L.stations[s].elev ? ` (${L.stations[s].elev} m)` : "");
+  const series = [];
+  sts.forEach((s, i) => {
+    series.push({ name: s, label: s, ly: i * 11 - 6, color: stColor(i), pts: A.map(h => [h.ms, h.stations && h.stations[s] ? h.stations[s][m] : null]) });
+    series.push({ name: s + " observed", color: stColor(i), markers: true, pts: Object.values(obs[s]).map(o => [Date.parse(o.t), o[okey]]).filter(p => p[0] >= x0 && p[1] != null) });
   });
-  $("obs").innerHTML = rows.length ? rows.join("") : `<span>${L.obs_private ? "Station readings are used to adjust and score the forecast but aren't shown here (MetService data, source: MetService)." : "No local station observations connected yet."}</span>`;
+  legend($("lg-st"), sts.map((s, i) => ({ name: lab(s), color: stColor(i) })).concat([{ name: "dots = what the station recorded", color: css("--ink-2"), cls: "pt" }]));
+  $("st-note").textContent = m === "temp" ? "Lines: what each station's own correction says for the property height. Dots: station readings shifted to 500 m, so a lower station is comparable." : "Lines: what each station's own correction says. Dots: what the station recorded.";
+  lineChart($("ch-st"), { x0, x1, now, hours: A.filter(h => h.ms >= x0).map(h => h.ms), nightRuns: nightRuns(x0, x1), ymin: m === "temp" ? null : 0, h: 200, aria: "Each station's forecast against its readings",
+    series, tipFn: t => { const h = A.find(a => a.ms === t); if (!h || !h.stations) return; return `<b>${full(t)}</b>` + sts.map((s, i) => { const o = obs[s][t];
+      return `<br><span style="color:${stColor(i)}">●</span> ${s} ${fmt(h.stations[s][m], m === "temp" ? 1 : 0)}${unit}${o && o[okey] != null ? ` · saw ${fmt(o[okey], m === "temp" ? 1 : 0)}${unit}` : ""}`; }).join(""); } });
+}
+
+function chips(H, corr) {
+  if (!corr) { $("chips").innerHTML = ""; return; }
+  const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null, sg = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+  const dT = h => h.temp - h.temp_raw, night = H.filter(h => sunEl(h.ms, L.location.lat, L.location.lon) < 0), day = H.filter(h => sunEl(h.ms, L.location.lat, L.location.lon) >= 0);
+  const ratio = k => { const a = H.reduce((s, h) => s + (h[k] || 0), 0), b = H.reduce((s, h) => s + (h[k + "_raw"] || 0), 0); return b > 0 ? (a / b - 1) * 100 : null; };
+  const pk = k => Math.max(...H.map(h => h[k] ?? 0)) * 100, out = [];
+  const nT = mean(night.map(dT)), dTv = mean(day.map(dT)), w = ratio("wind"), g = ratio("gust");
+  if (nT != null) out.push(`Overnight temperature <b>${sg(nT)}°</b> vs raw models`);
+  if (dTv != null) out.push(`Daytime temperature <b>${sg(dTv)}°</b>`);
+  if (w != null) out.push(`Wind <b>${sg(w, 0)}%</b>`);
+  if (g != null) out.push(`Gusts <b>${sg(g, 0)}%</b>`);
+  out.push(`Peak rain chance <b>${fmt(pk("p_rain"))}%</b> (raw ${fmt(pk("p_rain_raw"))}%)`);
+  $("chips").innerHTML = `<h2>What the local correction is doing</h2><p class="sub">Corrected minus raw model blend, next ${VIEW.hrs} h, learned from the nearby stations.</p><div class="chiprow">${out.map(c => `<span class="chip">${c}</span>`).join("")}</div>`;
+}
+
+function strip(H) {
+  const day = h => DAY.format(h.ms);
+  let prev = null;
+  $("strip").innerHTML = `<h2>Hour by hour</h2><p class="sub">Swipe sideways. Shaded cells are night.</p><div class="hstrip">` + H.map(h => {
+    const night = sunEl(h.ms, L.location.lat, L.location.lon) < 0, d = day(h), lab = d !== prev ? d : ""; prev = d;
+    const rain = Math.round((h.p_rain ?? 0) * 100), fr = h.frost === 2 ? "❄" : h.frost === 1 ? "·❄" : "";
+    return `<div class="hc${night ? " n" : ""}"><div class="hd">${lab || "&nbsp;"}</div><div class="ht">${hm(h.ms)}</div><div class="hv">${fmt(h.temp)}°</div><div class="hf">${fr || "&nbsp;"}</div>
+      <svg class="harr" viewBox="-8 -8 16 16" aria-hidden="true"><g transform="rotate(${((h.wdir ?? 0) + 180) % 360})"><path d="M0,-7 L4,3 L0,0.5 L-4,3 Z" fill="currentColor"/></g></svg>
+      <div class="hw">${fmt(h.wind)}</div><div class="hg">${fmt(h.gust)}</div><div class="hr" style="--p:${rain}%"><span>${rain}%</span></div></div>`;
+  }).join("") + `</div><p class="small">Rows: temperature, frost, wind direction, wind and gust (km/h), rain chance.</p>`;
+}
+
+function live(all, P) {
+  const host = $("live"), obs = L.recent_obs || {}, sts = Object.keys(obs);
+  if (!sts.length) { host.innerHTML = `<h2>Right now</h2><div class="obs"><span>${L.obs_private ? "Station readings are used to adjust and score the forecast but aren't shown here (MetService data, source: MetService)." : "No local station observations connected yet."}</span></div>`; return; }
+  const A = P.concat(all), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
+  const ago = ms => { const a = (Date.now() - ms) / 36e5; return a < 1.5 ? "within the last hour" : a.toFixed(0) + " h ago"; };
+  const stale = ms => (Date.now() - ms) / 36e5 > 2.5;
+  const sign = (v, u, d = 1) => Math.abs(v) < (d === 1 ? 0.5 : 3) ? "about as forecast" : `${Math.abs(v).toFixed(d)}${u} ${v > 0 ? "above" : "below"} forecast`;
+  const rowFor = (st) => {
+    const arr = (obs[st] || []).filter(x => x.temp != null), o = arr[arr.length - 1];
+    const info = L.stations[st] || {}, name = `${info.own ? "At your place · " : ""}${st}${info.elev ? ` · ${info.elev} m` : ""}`;
+    if (!o) return `<div class="lr"><b>${name}</b> <span>no recent data</span></div>`;
+    const ms = Date.parse(o.t), f = byMs[ms] && byMs[ms].stations && byMs[ms].stations[st];
+    const dT = f && o.temp_adj != null && f.temp != null ? o.temp_adj - f.temp : null, dG = f && o.gust != null && f.gust != null ? o.gust - f.gust : null, dW = f && f.wind != null && o.wind != null ? o.wind - f.wind : null;
+    const off = (dT != null && Math.abs(dT) >= 2) || (dG != null && Math.abs(dG) >= 15) || (dW != null && Math.abs(dW) >= 10);
+    return `<div class="lr${stale(ms) ? " stale" : ""}"><div class="lt"><b>${name}</b><span>${ago(ms)}${stale(ms) ? " · reading is old" : ""}</span></div>
+      <div class="lv"><span class="big2">${fmt(o.temp, 1)}°</span><span>${fmt(o.wind)} km/h ${compass(o.wdir)} · gust ${fmt(o.gust)}</span></div>
+      ${f ? `<div class="small">${off ? "▲ " : "✓ "}${[dT != null ? "Temp " + sign(dT, "°") : "", dW != null ? "wind " + sign(dW, " km/h", 0) : "", dG != null ? "gusts " + sign(dG, " km/h", 0) : ""].filter(Boolean).join(" · ")}</div>` : ""}</div>`;
+  };
+  const oq = (L.obs_qb || []).filter(o => o.temp != null), q = oq[oq.length - 1];
+  let head = "";
+  if (q) {
+    const ms = Date.parse(q.t), f = byMs[ms];
+    head = `<div class="lhead"><div class="lbig">${fmt(q.temp, 1)}°</div><div><b>Station average at your height</b><br><span class="small">${fmt(q.wind)} km/h ${compass(q.wdir)} · gust ${fmt(q.gust)} · ${ago(ms)}${f ? `<br>Forecast for that hour: ${fmt(f.temp, 1)}° · ${fmt(f.wind)} km/h · gust ${fmt(f.gust)}` : ""}</span></div></div>`;
+  }
+  const order = sts.slice().sort((a, b) => (L.stations[b] && L.stations[b].own ? 1 : 0) - (L.stations[a] && L.stations[a].own ? 1 : 0));
+  host.innerHTML = `<h2>Right now</h2>${head}<div class="lrows">${order.map(rowFor).join("")}</div>
+    <p class="small">Station history updates about hourly, so readings can be up to an hour behind. ▲ means a reading is well off what the forecast said for that hour.</p>`;
 }
 
 function table(H) {

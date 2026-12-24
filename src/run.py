@@ -36,7 +36,13 @@ def ingest_obs():
             else:
                 # WU allows ~30 calls a minute: backfill slowly the first time, top up quickly afterwards
                 known = len(have[have["station"] == st]) if len(have) else 0
-                new = wu.recent(st, key, days=2 if known else C.TRAIN_DAYS, pause=0.3 if known else 2.2)
+                since = C.STATIONS[st].get("since")
+                days = 2 if known else C.TRAIN_DAYS
+                if since:   # a new station only needs history back to its start date
+                    days = min(days, int((pd.Timestamp.now(tz="UTC") - pd.Timestamp(since)).days) + 2)
+                new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2)
+                if since and len(new):
+                    new = new[new["time_utc"] >= pd.Timestamp(since)]
             store.append(OBS_LOG, new, ["time_utc", "station"], ["time_utc"])
             log(f"{st}: {len(new)} hourly obs fetched")
         except Exception as e:  # one bad station must not stop the run
@@ -87,6 +93,9 @@ def live_station(now):
     try:
         df = wu.recent(cfg["id"], key, days=2)
         df = df[df["time_utc"] >= now - pd.Timedelta(hours=36)]
+        since = C.STATIONS.get(cfg["id"], {}).get("since")
+        if since:   # nothing before install and calibration finished
+            df = df[df["time_utc"] >= pd.Timestamp(since)]
         out["obs"] = [{"t": x.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(x.temp), "rh": r(x.rh, 0), "wind": r(x.wind),
                        "gust": r(x.gust), "wdir": r(x.wdir, 0), "precip": r(x.precip, 2)} for x in df.itertuples()]
     except Exception as e:
@@ -113,9 +122,22 @@ def to_property_height(obs):
     return obs
 
 
-def combine(per_station):
+def weights_for(correctors):
+    """Station weights from config. A station with a start date (the owner's new one) counts for nothing until its own
+    correction has enough matched hours, so a half-trained station never drags the forecast back to the raw models."""
+    w = {}
+    for s, c in correctors.items():
+        cfg = C.STATIONS[s]
+        w[s] = cfg["weight"] if (not cfg.get("since") or c.n_train >= C.MIN_OBS_HOURS) else 0.0
+    if not any(w.values()):
+        w = {s: C.STATIONS[s]["weight"] for s in correctors}
+    return w
+
+
+def combine(per_station, weights=None):
     """Weighted mean of the per-station corrected forecasts = the Queensberry forecast."""
-    w = pd.Series({s: C.STATIONS[s]["weight"] for s in per_station})
+    w = pd.Series(weights if weights is not None else {s: C.STATIONS[s]["weight"] for s in per_station})
+    w = w.reindex(list(per_station)).fillna(0.0)
     w = w / w.sum()
     idx = next(iter(per_station.values())).index
     out = pd.DataFrame(index=idx)
@@ -195,7 +217,7 @@ def build_past(now, hist_raw, hist, correctors, hours=24):
     if not len(h):
         return []
     per = {s: c.apply(h) for s, c in correctors.items()}
-    qb = combine(per)
+    qb = combine(per, weights_for(correctors))
     return [hour_row(t, h.loc[t], qb.loc[t], per, hist_raw) for t in qb.index]
 
 
@@ -249,7 +271,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
         "issue_time": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "location": C.LOCATION, "tz": C.TZ,
         "models": list(C.MODELS),
-        "stations": {s: {"weight": C.STATIONS[s]["weight"], "elev": C.STATIONS[s].get("elev"), "own": bool(C.STATIONS[s].get("own")),
+        "stations": {s: {"weight": weights_for(correctors)[s], "elev": C.STATIONS[s].get("elev"), "own": bool(C.STATIONS[s].get("own")),
                          **correctors[s].summary()} for s in per_station},
         "hourly": hourly,
         "past": past,
@@ -337,7 +359,9 @@ def main():
         log(f"{st}: trained on {cor.n_train} hours, active: {sorted(cor.p) or 'none (raw passthrough)'}")
     maybe_log(now, fc, blend, per_station)          # the log scores the statistical correction on its own
     per_station, nowcast_info = nowcast(per_station, correctors, hist, obs, now)
-    qb = combine(per_station)
+    nowcast_info = {k: v for k, v in nowcast_info.items() if weights_for(correctors).get(k)}
+    weights = weights_for(correctors)
+    qb = combine(per_station, weights)
 
     raw_log = store.read(RAW_LOG, ["issue_time", "valid_time"])
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])

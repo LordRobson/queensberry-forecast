@@ -11,7 +11,7 @@ does the work every hour and GitHub Pages hosts the phone dashboard.
 | ICROMW58 | 480 m | 1.0 | closest in height |
 | ICROMW66 | 462 m | 1.0 | |
 | ICROMW76 | 341 m | 0.5 | well below the property, so less weight |
-| ICROMW99 | 500 m | not yet | own station (Ecowitt WS3900 + WS69). Add to `STATIONS` in `src/config.py` once it uploads outdoor data |
+| ICROMW99 | 500 m | 2.0 once trained | own station (Ecowitt WS3900 + WS69), readings counted from 11:00 NZ on 25 Dec 2026. Zero weight until it has 72 matched hours, so it takes over gradually |
 
 Settings live in `src/config.py` (`STATIONS`, `LOCATION`, `OBS_SOURCE`, `APPLY_CORRECTIONS`). The repo secret
 `WU_API_KEY` holds the WU key. Without it the dashboard falls back to raw models.

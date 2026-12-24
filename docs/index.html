@@ -536,7 +536,7 @@ function stationChart(all, P) {
   const lab = s => (L.stations[s].own ? "Your station " : "") + s + (L.stations[s].elev ? ` (${L.stations[s].elev} m)` : "");
   const series = [];
   sts.forEach((s, i) => {
-    series.push({ name: s, label: s, ly: i * 11 - 6, color: stColor(i), pts: A.map(h => [h.ms, h.stations && h.stations[s] ? h.stations[s][m] : null]) });
+    if (L.stations[s].weight > 0) series.push({ name: s, label: s, ly: i * 11 - 6, color: stColor(i), pts: A.map(h => [h.ms, h.stations && h.stations[s] ? h.stations[s][m] : null]) });
     series.push({ name: s + " observed", color: stColor(i), markers: true, pts: Object.values(obs[s]).map(o => [Date.parse(o.t), o[okey]]).filter(p => p[0] >= x0 && p[1] != null) });
   });
   legend($("lg-st"), sts.map((s, i) => ({ name: lab(s), color: stColor(i) })).concat([{ name: "dots = what the station recorded", color: css("--ink-2"), cls: "pt" }]));

@@ -298,3 +298,12 @@ def test_foehn_level():
     assert run.foehn_level(310, 20, 30) == 1        # moderate
     assert run.foehn_level(180, 40, 70) == 0        # strong but southerly: not a foehn
     assert run.foehn_level(None, 40, 70) == 0
+
+
+def test_new_own_station_has_no_weight_until_trained(monkeypatch):
+    monkeypatch.setattr(C, "STATIONS", {"A": {"weight": 1.0}, "OWN": {"weight": 2.0, "since": "2026-12-24T22:00:00Z"}})
+
+    class Cor:
+        def __init__(self, n): self.n_train = n
+    assert run.weights_for({"A": Cor(500), "OWN": Cor(10)}) == {"A": 1.0, "OWN": 0.0}
+    assert run.weights_for({"A": Cor(500), "OWN": Cor(100)}) == {"A": 1.0, "OWN": 2.0}

@@ -43,6 +43,38 @@ def ingest_obs():
             log(f"{st}: obs ingest failed: {e}")
 
 
+NOWCAST_TAU_H = 6.0     # the recent-error adjustment fades with this time constant (backtest: best at 6 h)
+NOWCAST_MAX_AGE_H = 6   # ignore a station whose newest reading is older than this
+
+
+def nowcast(per_station, correctors, hist, obs_adj, now):
+    """Carry each station's recent error (reading minus what its corrected forecast said for that hour) forward:
+    temperature += mean error over its last readings * exp(-hours since that reading / tau). Stations that went quiet are skipped."""
+    info = {}
+    if hist is None or not len(obs_adj):
+        return per_station, info
+    out = {}
+    for st, df in per_station.items():
+        o = obs_adj[obs_adj["station"] == st].drop_duplicates("time_utc").set_index("time_utc")["temp"].dropna()
+        o = o[o.index <= now]
+        if not len(o) or (now - o.index.max()) > pd.Timedelta(hours=NOWCAST_MAX_AGE_H):
+            out[st] = df
+            continue
+        t_last = o.index.max()
+        win = hist.index[(hist.index > t_last - pd.Timedelta(hours=4)) & (hist.index <= t_last)]
+        res = (o.reindex(win) - correctors[st].apply(hist.loc[win])["temp"]).dropna()
+        if len(res) < 2:
+            out[st] = df
+            continue
+        adj = float(res.mean())
+        d = df.copy()
+        hrs = (d.index - t_last) / pd.Timedelta(hours=1)
+        d["temp"] = d["temp"] + adj * np.exp(-np.clip(hrs, 0, None) / NOWCAST_TAU_H)
+        out[st] = d
+        info[st] = {"adj": round(adj, 2), "as_of": t_last.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return out, info
+
+
 def live_station(now):
     """Latest readings from the owner's own station, for the 'Right now' panel. Empty until its feed is running."""
     cfg = getattr(C, "LIVE_STATION", None)
@@ -174,7 +206,7 @@ def obs_combined(obs_adj):
     return out
 
 
-def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None):
+def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None, nowcast_info=None):
     C.SITE.mkdir(parents=True, exist_ok=True)
     (C.SITE / "data").mkdir(exist_ok=True)
     hourly = [hour_row(t, blend.loc[t], qb.loc[t], per_station, fc) for t in qb.index]
@@ -203,6 +235,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
         "past": past,
         "obs_qb": obs_qb,
         "live": live,
+        "nowcast": nowcast_info or {},
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
         "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)
@@ -281,16 +314,16 @@ def main():
         per_station[st] = cor.apply(blend)
         correctors[st] = cor
         log(f"{st}: trained on {cor.n_train} hours, active: {sorted(cor.p) or 'none (raw passthrough)'}")
+    maybe_log(now, fc, blend, per_station)          # the log scores the statistical correction on its own
+    per_station, nowcast_info = nowcast(per_station, correctors, hist, obs, now)
     qb = combine(per_station)
-
-    maybe_log(now, fc, blend, per_station)
 
     raw_log = store.read(RAW_LOG, ["issue_time", "valid_time"])
     corr_log = store.read(CORR_LOG, ["issue_time", "valid_time"])
     if len(corr_log):
         corr_log = corr_log[corr_log["station"].isin(C.STATIONS)]
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
-    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now))
+    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now), nowcast_info)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()

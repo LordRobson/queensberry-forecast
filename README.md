@@ -29,8 +29,11 @@ lower station does not make the Queensberry forecast too warm.
    - **Wind and gusts**: ratio per 45-degree wind direction, separately for day and night (valley drainage vs foehn).
    - **Wind direction**: offset per sector. **Rain**: calibrated probability from how many models say wet.
    Each piece stays at "no change" until it has at least 72 matched hours.
-4. Takes the weighted mean of the stations as the Queensberry forecast.
-5. Every 6 hours, logs the forecast it issued (`data/forecast_*_log.csv`). Later runs score those snapshots against
+4. **Nowcast nudge**: each station's recent error (its newest readings minus what the correction said for those hours) is
+   added to the next hours' temperature and fades away over about 6 h (`NOWCAST_TAU_H`). A 30-day backtest cut the 1-hour error
+   from about 1.1 to 0.8 C. Stations with no reading in the last 6 h are skipped. The accuracy log scores the correction without the nudge.
+5. Takes the weighted mean of the stations as the Queensberry forecast.
+6. Every 6 hours, logs the forecast it issued (`data/forecast_*_log.csv`). Later runs score those snapshots against
    observations and publish the scorecard: raw models vs blend vs corrected vs persistence, by lead time.
 
 Cloud cover is the raw model average. It will be corrected from the WS69 solar sensor once the own station reports.

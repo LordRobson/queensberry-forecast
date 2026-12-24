@@ -274,3 +274,20 @@ def test_verification_scores_a_known_forecast():
     wind = next(s for s in sc["skill"] if s["var"] == "wind" and s["bucket"] == "all")
     assert wind["improvement_pct"] > 20
     assert any(r["method"] == "persistence" for r in sc["rows"])
+
+
+def test_nowcast_fades_recent_error():
+    idx = pd.date_range("2026-12-01 00:00", periods=60, freq="h", tz="UTC").as_unit("ns")
+    now = idx[23]
+
+    class Flat:
+        def apply(self, df):
+            return pd.DataFrame({"temp": 10.0}, index=df.index)
+
+    hist = pd.DataFrame({"temp": 10.0}, index=idx)
+    per = {"A": pd.DataFrame({"temp": 10.0}, index=idx[24:36]), "B": pd.DataFrame({"temp": 10.0}, index=idx[24:36])}
+    obs = pd.DataFrame({"time_utc": idx[18:24], "station": "A", "temp": 12.0})     # A reads 2 degrees warm; B has no readings
+    out, info = run.nowcast(per, {"A": Flat(), "B": Flat()}, hist, obs, now)
+    assert info.keys() == {"A"} and abs(info["A"]["adj"] - 2.0) < 1e-6
+    assert out["A"]["temp"].iloc[0] > 11.5 and out["A"]["temp"].iloc[-1] < out["A"]["temp"].iloc[0]   # fades with lead time
+    assert (out["B"]["temp"] == 10.0).all()

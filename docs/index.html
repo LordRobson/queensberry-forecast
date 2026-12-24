@@ -544,8 +544,10 @@ function chips(H, corr) {
   if (dTv != null) out.push(`Daytime temperature <b>${sg(dTv)}°</b>`);
   if (w != null) out.push(`Wind <b>${sg(w, 0)}%</b>`);
   if (g != null) out.push(`Gusts <b>${sg(g, 0)}%</b>`);
+  const nc = Object.entries(L.nowcast || {});
+  if (nc.length) { const m = nc.reduce((a, [, v]) => a + v.adj, 0) / nc.length; out.push(`Latest station readings nudge the next hours <b>${sg(m)}°</b>, fading over about 6 h (${nc.length} of ${Object.keys(L.stations).length} stations reporting)`); }
   out.push(`Peak rain chance <b>${fmt(pk("p_rain"))}%</b> (raw ${fmt(pk("p_rain_raw"))}%)`);
-  $("chips").innerHTML = `<h2>What the local correction is doing</h2><p class="sub">Corrected minus raw model blend, next ${VIEW.hrs} h, learned from the nearby stations.</p><div class="chiprow">${out.map(c => `<span class="chip">${c}</span>`).join("")}</div>`;
+  $("chips").innerHTML = `<h2>What the local correction is doing</h2><p class="sub">Corrected minus raw model blend, next ${VIEW.hrs} h, learned from the nearby stations, plus a nudge from their newest readings.</p><div class="chiprow">${out.map(c => `<span class="chip">${c}</span>`).join("")}</div>`;
 }
 
 function strip(H) {

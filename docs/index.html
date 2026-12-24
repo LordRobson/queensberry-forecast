@@ -578,7 +578,7 @@ function strip(H) {
 function live(all, P) {
   const lv = L.live || { station: "ICROMW99", elev: 500, obs: [] }, arr = (lv.obs || []).filter(o => o.temp != null || o.wind != null);
   const o = arr[arr.length - 1], A = P.concat(all), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
-  const ms = o ? Date.parse(o.t) : null, ageH = o ? (Date.now() - ms) / 36e5 : null, f = o ? byMs[ms] : null;
+  const ms = o ? Date.parse(o.t) : null, ageH = o ? (Date.now() - ms) / 36e5 : null, f = o ? byMs[Math.round(ms / 36e5) * 36e5] : null;
   const status = !o ? "Waiting for your station to start reporting" : ageH > 2.5 ? `Last reading ${ageH.toFixed(0)} h ago (station may be offline)` : ageH < 1.5 ? "Latest reading, within the last hour" : `Latest reading ${ageH.toFixed(0)} h ago`;
   const v = (x, d = 0, u = "") => x == null ? "–" : fmt(x, d) + u;
   const cell = (label, val, fc) => `<div class="lcell"><div class="lbl">${label}</div><div class="lval">${val}</div><div class="small">${fc || "&nbsp;"}</div></div>`;
@@ -589,7 +589,7 @@ function live(all, P) {
       ${cell("Humidity", v(o && o.rh, 0, "%"), "")}
       ${cell("Wind", o && o.wind != null ? `${fmt(o.wind)} <span class="u">km/h ${compass(o.wdir)}</span>` : "–", f ? `Forecast ${fmt(f.wind)} km/h` : "")}
       ${cell("Gust", v(o && o.gust, 0, ""), f ? `Forecast ${fmt(f.gust)} km/h` : "")}
-      ${cell("Rain this hour", v(o && o.precip, 1, " mm"), "")}
+      ${cell(o && o.current ? "Rain today" : "Rain this hour", v(o && o.precip, 1, " mm"), "")}
       ${cell("Updated", o ? hm(ms) : "–", "")}
     </div>
     <p class="small">${o ? "Compared with what the forecast said for that hour." : "Readings appear here once your station is uploading to Weather Underground."}</p>`;

@@ -31,8 +31,11 @@ def parse_hourly(js, precip_mode=None):
     rows = []
     for o in js.get("observations", []) or []:
         m = o.get("metric") or {}
+        t0 = pd.Timestamp(o["obsTimeUtc"])
+        if 10 < t0.minute < 50:   # the hour in progress: not a finished hourly record, and it would overwrite the last full one
+            continue
         rows.append({
-            "time_utc": pd.Timestamp(o["obsTimeUtc"]).round("h"),
+            "time_utc": t0.round("h"),
             "temp": m.get("tempAvg"),
             "dew": m.get("dewptAvg"),
             "rh": o.get("humidityAvg"),
@@ -70,9 +73,11 @@ def _fix_precip(s, mode=None):
     return pd.concat(parts)
 
 
-def fetch_day(station, day, key):
-    params = {"stationId": station, "format": "json", "units": "m", "numericPrecision": "decimal",
+def fetch_day(station, day, key, decimal=True):
+    params = {"stationId": station, "format": "json", "units": "m",
               "date": day.strftime("%Y%m%d"), "apiKey": key}
+    if decimal:
+        params["numericPrecision"] = "decimal"
     last = None
     for i in range(3):
         try:
@@ -102,7 +107,13 @@ def recent(station, key, days=2, today=None, pause=0.3):
     frames = []
     for n in range(days):
         day = today - timedelta(days=n)
-        frames.append(parse_hourly(fetch_day(station, day, key)))
+        f = parse_hourly(fetch_day(station, day, key))
+        if not len(f) or f["temp"].isna().any():
+            # A brand-new station can return nothing from the decimal-precision call for a while; the plain call has the
+            # same readings rounded to whole numbers. Use it only to fill what the decimal call lacks.
+            f = f.combine_first(parse_hourly(fetch_day(station, day, key, decimal=False)))
+            time.sleep(pause)
+        frames.append(f)
         time.sleep(pause)
     df = pd.concat([f for f in frames if len(f)]) if any(len(f) for f in frames) else pd.DataFrame(columns=OBS_COLS)
     if len(df) == 0:
@@ -110,6 +121,23 @@ def recent(station, key, days=2, today=None, pause=0.3):
     df = df[~df.index.duplicated(keep="last")].sort_index()
     df.insert(0, "station", station)
     return df.reset_index()
+
+
+def fetch_current(station, key):
+    """Latest instantaneous reading (about every 5 minutes), or None. Rain is today's running total."""
+    try:
+        r = requests.get("https://api.weather.com/v2/pws/observations/current",
+                         params={"stationId": station, "format": "json", "units": "m", "numericPrecision": "decimal", "apiKey": key}, timeout=30)
+        if r.status_code != 200 or not r.text.strip():
+            return None
+        o = (r.json().get("observations") or [None])[0]
+        if not o:
+            return None
+        m = o.get("metric") or {}
+        return {"t": pd.Timestamp(o["obsTimeUtc"]), "temp": m.get("temp"), "rh": o.get("humidity"), "wind": m.get("windSpeed"),
+                "gust": m.get("windGust"), "wdir": o.get("winddir"), "precip": m.get("precipTotal")}
+    except Exception:
+        return None
 
 
 def key_from_env():

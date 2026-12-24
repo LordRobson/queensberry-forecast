@@ -98,6 +98,10 @@ def live_station(now):
             df = df[df["time_utc"] >= pd.Timestamp(since)]
         out["obs"] = [{"t": x.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(x.temp), "rh": r(x.rh, 0), "wind": r(x.wind),
                        "gust": r(x.gust), "wdir": r(x.wdir, 0), "precip": r(x.precip, 2)} for x in df.itertuples()]
+        cur = wu.fetch_current(cfg["id"], key)       # the newest reading, minutes old rather than up to an hour
+        if cur and (not since or cur["t"] >= pd.Timestamp(since)) and cur["temp"] is not None:
+            out["obs"].append({"t": cur["t"].strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(cur["temp"]), "rh": r(cur["rh"], 0), "wind": r(cur["wind"]),
+                               "gust": r(cur["gust"]), "wdir": r(cur["wdir"], 0), "precip": r(cur["precip"], 1), "current": True})
     except Exception as e:
         log(f"{cfg['id']}: live readings unavailable: {e}")
     return out

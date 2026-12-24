@@ -307,3 +307,12 @@ def test_new_own_station_has_no_weight_until_trained(monkeypatch):
         def __init__(self, n): self.n_train = n
     assert run.weights_for({"A": Cor(500), "OWN": Cor(10)}) == {"A": 1.0, "OWN": 0.0}
     assert run.weights_for({"A": Cor(500), "OWN": Cor(100)}) == {"A": 1.0, "OWN": 2.0}
+
+
+def test_wu_partial_hour_does_not_overwrite_full_hour():
+    from src import wu
+    js = {"observations": [
+        {"obsTimeUtc": "2026-12-24T22:59:00Z", "metric": {"tempAvg": 16.0}, "humidityAvg": 79},
+        {"obsTimeUtc": "2026-12-24T23:20:00Z", "metric": {"tempAvg": 15.0}, "humidityAvg": 87}]}
+    df = wu.parse_hourly(js)
+    assert len(df) == 1 and df["temp"].iloc[0] == 16.0

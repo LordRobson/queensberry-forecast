@@ -18,4 +18,4 @@ jobs:
           restore-keys: obs-log-
       - env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
-        run: python -m src.diag
+        run: python -m src.wu_check

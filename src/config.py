@@ -51,3 +51,6 @@ TRAIN_DAYS = 60          # rolling window used to fit corrections
 WET_MM = 0.2             # an hour with >= this much rain counts as wet
 LOG_SLOT_HOURS = 6       # one forecast snapshot is logged per slot (4 a day)
 MIN_OBS_HOURS = 72       # below this many matched hours a correction stays at identity
+
+# Nor'wester (foehn) flag: wind from this compass range (degrees, direction it blows FROM) and at least this strong.
+FOEHN = {"dir_min": 275, "dir_max": 350, "wind_likely": 25, "gust_likely": 45, "wind_possible": 18, "gust_possible": 35}

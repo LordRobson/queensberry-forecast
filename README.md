@@ -43,6 +43,7 @@ Cloud cover is the raw model average. It will be corrected from the WS69 solar s
 - **Right now** (top): only your own station (`LIVE_STATION` in `src/config.py`, ICROMW99), laid out with blanks until its feed is running. It compares each reading with what the forecast said for that hour.
 - **Next 24 h / 48 h** section under it (toggle and summary tiles; the 48 h view splits each tile into the first and second 24 h) and a **Show each model** switch (the toggle and a *Show each model* switch are remembered on the phone). Charts also show the last
   12-24 h so forecast and observations can be compared; the past part of each line is the corrected forecast re-run on archived model data.
+- **Wind type** tile: flags a likely or possible nor'wester (foehn) from the corrected wind direction, speed and gusts (`FOEHN` in `src/config.py`), plus whether the stations show it active now. NW cells appear in the hour-by-hour strip. On these days the models tend to run too cold.
 - **What the local correction is doing**: corrected minus raw, overnight and daytime temperature, wind, gusts, rain chance.
 - **Hour by hour** scrolling strip, and **Station by station** chart (each station's own forecast line against its readings).
 - Temperature, wind and rain charts show corrected, raw blend, each model, model spread and observations together.

@@ -291,3 +291,10 @@ def test_nowcast_fades_recent_error():
     assert info.keys() == {"A"} and abs(info["A"]["adj"] - 2.0) < 1e-6
     assert out["A"]["temp"].iloc[0] > 11.5 and out["A"]["temp"].iloc[-1] < out["A"]["temp"].iloc[0]   # fades with lead time
     assert (out["B"]["temp"] == 10.0).all()
+
+
+def test_foehn_level():
+    assert run.foehn_level(310, 30, 60) == 2        # strong nor'wester
+    assert run.foehn_level(310, 20, 30) == 1        # moderate
+    assert run.foehn_level(180, 40, 70) == 0        # strong but southerly: not a foehn
+    assert run.foehn_level(None, 40, 70) == 0

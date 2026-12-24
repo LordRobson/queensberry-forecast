@@ -417,6 +417,18 @@ function windows(H, test) {
   if (cur) out.push(cur); return out;
 }
 
+function foehnTile(H) {
+  const w2 = windows(H, h => (h.foehn || 0) >= 2), w1 = windows(H, h => (h.foehn || 0) >= 1), fo = L.foehn_obs, nc = Object.values(L.nowcast || {});
+  const bias = nc.length ? nc.reduce((a, v) => a + v.adj, 0) / nc.length : null, span = w => `${full(w.a).replace(":00", "")} to ${full(w.b + 36e5).replace(":00", "")}`;
+  const gmax = ws => Math.max(...H.filter(h => ws.some(w => h.ms >= w.a && h.ms <= w.b)).map(h => h.gust ?? 0));
+  const now = fo && fo.level >= 1 ? `<div class="note"><b>Active now:</b> stations read ${compass(fo.wdir)} ${fmt(fo.wind)} km/h, gusting ${fmt(fo.gust)}${bias != null && bias >= 0.8 ? `, and are running ${fmt(bias, 1)}° warmer than the correction expected` : ""}.</div>` : "";
+  let dot, head, body;
+  if (w2.length) { dot = "var(--warn)"; head = "Nor'wester (foehn) likely"; body = `${w2.map(span).join(" · ")}. Gusts up to ${fmt(gmax(w2))} km/h. Models tend to run too cold in this wind, so expect it warmer than shown, and the main risk is when the wind eases (the temperature then falls quickly).`; }
+  else if (w1.length) { dot = "var(--warn)"; head = "Nor'wester (foehn) possible"; body = `${w1.map(span).join(" · ")}. If it strengthens, temperatures will run warmer than the models say.`; }
+  else { dot = "var(--good)"; head = "No nor'wester expected"; body = "Models should be reasonably reliable for temperature."; }
+  return `<div class="tile wide"><div class="lbl">Wind type</div><span class="status"><span class="dot" style="background:${dot}"></span>${head}</span><div class="note">${body}</div>${now}</div>`;
+}
+
 function tiles(H) {
   const now = Date.parse(L.issue_time), blocks = [];
   for (let k = 0; k * 24 < VIEW.hrs; k++) {
@@ -440,6 +452,7 @@ function tiles(H) {
     return `<div class="blkrow">${lab(b)}<div class="big">${num((w.p_rain ?? 0) * 100)}%</div><div class="note">peak ${full(w.ms)} · ~${num(mm, 1)} mm (raw)</div></div>`; }).join("");
   $("tiles").innerHTML = `
     <div class="tile wide"><div class="lbl">Next ${VIEW.hrs} hours · ${span({ from: blocks[0].from, to: blocks[blocks.length - 1].to })}</div></div>
+    ${foehnTile(H)}
     <div class="tile"><div class="lbl">Temperature</div>${tempRows}
       ${diff != null && Math.abs(diff) >= 0.3 ? `<div class="note">Raw models say lowest ${num(lo.temp_raw, 1)}°</div>` : ""}</div>
     <div class="tile"><div class="lbl">Frost</div>${frostRows}</div>
@@ -555,11 +568,11 @@ function strip(H) {
   let prev = null;
   $("strip").innerHTML = `<h2>Hour by hour</h2><p class="sub">Swipe sideways. Shaded cells are night.</p><div class="hstrip">` + H.map(h => {
     const night = sunEl(h.ms, L.location.lat, L.location.lon) < 0, d = day(h), lab = d !== prev ? d : ""; prev = d;
-    const rain = Math.round((h.p_rain ?? 0) * 100), fr = h.frost === 2 ? "❄" : h.frost === 1 ? "·❄" : "";
+    const rain = Math.round((h.p_rain ?? 0) * 100), fr = h.frost === 2 ? "❄" : h.frost === 1 ? "·❄" : h.foehn === 2 ? "NW" : h.foehn === 1 ? "·NW" : "";
     return `<div class="hc${night ? " n" : ""}"><div class="hd">${lab || "&nbsp;"}</div><div class="ht">${hm(h.ms)}</div><div class="hv">${fmt(h.temp)}°</div><div class="hf">${fr || "&nbsp;"}</div>
       <svg class="harr" viewBox="-8 -8 16 16" aria-hidden="true"><g transform="rotate(${((h.wdir ?? 0) + 180) % 360})"><path d="M0,-7 L4,3 L0,0.5 L-4,3 Z" fill="currentColor"/></g></svg>
       <div class="hw">${fmt(h.wind)}</div><div class="hg">${fmt(h.gust)}</div><div class="hr" style="--p:${rain}%"><span>${rain}%</span></div></div>`;
-  }).join("") + `</div><p class="small">Rows: temperature, frost, wind direction, wind and gust (km/h), rain chance.</p>`;
+  }).join("") + `</div><p class="small">Rows: temperature, frost (❄) or nor'wester (NW), wind direction, wind and gust (km/h), rain chance.</p>`;
 }
 
 function live(all, P) {

@@ -135,6 +135,20 @@ def frost_level(temp, wind, cloud):
     return 0
 
 
+def foehn_level(wdir, wind, gust):
+    """0 none, 1 possible, 2 likely: a strong north-westerly, the wind that warms and dries Wanaka (the nor'wester foehn)."""
+    F = C.FOEHN
+    if wdir is None or pd.isna(wdir) or not (F["dir_min"] <= wdir <= F["dir_max"]):
+        return 0
+    wind = 0 if wind is None or pd.isna(wind) else wind
+    gust = 0 if gust is None or pd.isna(gust) else gust
+    if wind >= F["wind_likely"] or gust >= F["gust_likely"]:
+        return 2
+    if wind >= F["wind_possible"] or gust >= F["gust_possible"]:
+        return 1
+    return 0
+
+
 def r(x, n=1):
     return None if x is None or pd.isna(x) else round(float(x), n)
 
@@ -164,6 +178,7 @@ def hour_row(t, b, q, per_station, raw):
         "wdir_raw": r(b["wdir"], 0), "wdir": r(q["wdir"], 0),
         "cloud": r(b["cloud"], 0), "rain_mm": r(b["precip"], 2),
         "p_rain_raw": r(b["p_rain_raw"], 2), "p_rain": r(q["p_rain"], 2),
+        "foehn": foehn_level(q["wdir"], q["wind"], q["gust"]),
         "frost": frost_level(q["temp"], q["wind"], b["cloud"] if pd.notna(b["cloud"]) else 50),
         "stations": {s: {"temp": r(per_station[s].loc[t, "temp"]), "wind": r(per_station[s].loc[t, "wind"]),
                          "gust": r(per_station[s].loc[t, "gust"])} for s in per_station},
@@ -223,6 +238,11 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
     if len(obs) and C.OBS_SOURCE != "metservice":
         adj = to_property_height(obs)
         obs_qb = obs_combined(adj[adj["time_utc"] >= now - pd.Timedelta(hours=36)])
+    foehn_obs = None
+    for o in reversed(obs_qb):
+        if o["wind"] is not None and now - pd.Timestamp(o["t"]) <= pd.Timedelta(hours=4):
+            foehn_obs = {"t": o["t"], "level": foehn_level(o["wdir"], o["wind"], o["gust"]), "wdir": o["wdir"], "wind": o["wind"], "gust": o["gust"]}
+            break
     past = build_past(now, hist_raw, hist, correctors) if C.OBS_SOURCE != "metservice" else []   # MetService terms
     latest = {
         "generated_at": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -236,6 +256,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
         "obs_qb": obs_qb,
         "live": live,
         "nowcast": nowcast_info or {},
+        "foehn_obs": foehn_obs,
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
         "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)

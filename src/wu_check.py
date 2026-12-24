@@ -18,3 +18,14 @@ for d in ("20261224", "20261225"):
 code, js = get("history/all", date="20261225")
 o = js.get("observations") or []
 print("all-obs 20261225", code, "n =", len(o), [(x["obsTimeUtc"][11:16], (x.get("metric") or {}).get("tempAvg")) for x in o][-5:])
+
+print("---- production path ----")
+from . import wu
+import pandas as pd
+raw = wu.fetch_day(st, wu.datetime.now(wu.ZoneInfo(C.TZ)).date(), key)
+print("fetch_day today:", len(raw.get("observations") or []), "raw obs; first keys:", sorted((raw.get("observations") or [{}])[0].keys())[:12])
+for o in (raw.get("observations") or [])[-3:]:
+    print(" ", o.get("obsTimeUtc"), (o.get("metric") or {}).get("tempAvg"), o.get("humidityAvg"))
+df = wu.recent(st, key, days=2)
+print("recent():", len(df), "rows;", df["time_utc"].min() if len(df) else None, "->", df["time_utc"].max() if len(df) else None)
+print(df.tail(4).to_string())

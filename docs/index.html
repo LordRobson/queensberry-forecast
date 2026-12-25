@@ -181,6 +181,8 @@ const H23 = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", ho
 const DAY = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "short" });
 const FULL = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const hour = ms => parseInt(H23.format(ms), 10);
+const HMM = new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
+const hmm = ms => HMM.format(ms).replace(" ", "").toLowerCase();   // with minutes, for readings
 const hm = ms => HM.format(ms).replace(" ", "").toLowerCase();
 const full = ms => FULL.format(ms).replace(",", "").replace(/ ([ap])m/i, "$1m").toLowerCase().replace(/^./, c => c.toUpperCase());
 const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
@@ -390,7 +392,7 @@ function render() {
   const now = Date.parse(L.issue_time), H = all.filter(h => h.ms <= now + VIEW.hrs * 36e5);
   const gen = Date.parse(L.generated_at), age = (Date.now() - gen) / 36e5;
   $("title").textContent = L.location.name;
-  $("updated").textContent = `Updated ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
+  $("updated").textContent = `Forecast built ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
   $("banner").innerHTML = age > 3 ? `<div class="banner warn">▲ This forecast is ${age.toFixed(0)} hours old. The hourly update may have failed — check the Actions tab on GitHub.</div>` : "";
   const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
   const noObs = Object.values(L.stations).every(s => !s.n_train);
@@ -605,7 +607,8 @@ function live(all, P) {
   const lv = L.live || { station: "ICROMW99", elev: 500, obs: [] }, arr = (lv.obs || []).filter(o => o.temp != null || o.wind != null);
   const o = arr[arr.length - 1], A = P.concat(all), byMs = Object.fromEntries(A.map(h => [h.ms, h]));
   const ms = o ? Date.parse(o.t) : null, ageH = o ? (Date.now() - ms) / 36e5 : null, f = o ? byMs[Math.round(ms / 36e5) * 36e5] : null;
-  const status = !o ? "Waiting for your station to start reporting" : ageH > 2.5 ? `Last reading ${ageH.toFixed(0)} h ago at ${hm(ms)} (station may be offline)` : `Reading at ${hm(ms)}` + (ageH < 0.2 ? ", just now" : ageH < 1.5 ? `, ${Math.max(1, Math.round(ageH * 60))} min ago` : `, ${ageH.toFixed(0)} h ago`);
+  const mins = Math.max(1, Math.round(ageH * 60)), agoTxt = ageH < 1.5 ? `${mins} min ago` : `${ageH.toFixed(0)} h ago`;
+  const status = !o ? "Waiting for your station to start reporting" : ageH > 2.5 ? `Last reading ${hmm(ms)} (${agoTxt}); station may be offline` : `Station reading at ${hmm(ms)} (${agoTxt})`;
   const v = (x, d = 0, u = "") => x == null ? "–" : fmt(x, d) + u;
   const cell = (label, val, fc) => `<div class="lcell"><div class="lbl">${label}</div><div class="lval">${val}</div><div class="small">${fc || "&nbsp;"}</div></div>`;
   $("live").innerHTML = `<div class="row"><h2 style="margin:0">Right now · ${esc(lv.station)}${lv.elev ? ` · ${lv.elev} m` : ""}</h2></div>

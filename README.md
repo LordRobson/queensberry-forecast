@@ -13,6 +13,8 @@ does the work every hour and GitHub Pages hosts the phone dashboard.
 | ICROMW76 | 341 m | 0.5 | well below the property, so less weight |
 | ICROMW99 | 500 m | 2.0 once trained | own station (Ecowitt WS3900 + WS69), readings counted from 11:00 NZ on 25 Dec 2026. Zero weight until it has 72 matched hours, so it takes over gradually |
 
+Your own station (ICROMW99) is read from Ecowitt.net instead of WU: its history is in 0.1 degree steps and arrives promptly, and it includes solar radiation (WU rounds to whole degrees and lags a few hours for this station). Repo secrets: `ECOWITT_APP_KEY`, `ECOWITT_API_KEY`, `ECOWITT_MAC`. Right now also uses Ecowitt's live reading (a few minutes old).
+
 Settings live in `src/config.py` (`STATIONS`, `LOCATION`, `OBS_SOURCE`, `APPLY_CORRECTIONS`). The repo secret
 `WU_API_KEY` holds the WU key. Without it the dashboard falls back to raw models.
 

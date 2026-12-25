@@ -1,20 +1,11 @@
-"""One-off: what does the Ecowitt cloud API return for the owner's station? Prints the shape and values, never keys."""
-import requests
-from . import ecowitt
-
-c = ecowitt.creds()
-print("credentials present:", bool(c))
-if c:
-    app, api, mac = c
-    r = requests.get(ecowitt.URL, params={"application_key": app, "api_key": api, "mac": mac, "call_back": "all", **ecowitt.UNITS}, timeout=30)
-    print("http", r.status_code)
-    js = r.json() if r.text.strip() else {}
-    print("code:", js.get("code"), "msg:", js.get("msg"))
-    def walk(d, pre=""):
-        for k, v in (d or {}).items():
-            if isinstance(v, dict) and "value" not in v:
-                walk(v, pre + k + ".")
-            else:
-                print("  ", pre + k, "=", v if not isinstance(v, dict) else (v.get("value"), v.get("unit"), v.get("time")))
-    walk(js.get("data"))
-    print("parsed:", ecowitt.parse_real_time(js))
+"""One-off: what hourly rows does the pipeline get for the owner's station?"""
+import os, requests, pandas as pd
+from . import config as C, wu
+key, st = os.environ["WU_API_KEY"], C.LIVE_STATION["id"]
+for d in ("20261224", "20261225"):
+    for label, dec in (("plain", False), ("decimal", True)):
+        js = wu.fetch_day(st, pd.Timestamp(d).date(), key, decimal=dec)
+        o = js.get("observations") or []
+        print(d, label, "n =", len(o), [(x["obsTimeUtc"][5:16], (x.get("metric") or {}).get("tempAvg")) for x in o][-6:])
+df = wu.recent(st, key, days=2, fill_plain=True)
+print(df[df["time_utc"] >= pd.Timestamp("2026-12-24T20:00:00Z")].to_string())

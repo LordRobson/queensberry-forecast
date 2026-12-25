@@ -327,3 +327,17 @@ def test_ecowitt_parse_real_time():
     got = ecowitt.parse_real_time(js)
     assert got["temp"] == 21.4 and got["gust"] == 41.5 and got["wdir"] == 315 and got["solar"] == 842.1 and got["t"].year == 2025
     assert ecowitt.parse_real_time({"code": 40010, "msg": "bad key"}) is None
+
+
+def test_ecowitt_history_hourly():
+    from src import ecowitt
+    t0 = 1798142400  # on the hour
+    def lst(vals): return {str(t0 + 1800 * i): v for i, v in enumerate(vals)}
+    js = {"code": 0, "data": {"outdoor": {"temperature": {"list": lst(["-", "20.0", "21.0", "22.0", "23.0"])}, "dew_point": {"list": lst(["-", "10", "10", "10", "10"])},
+          "humidity": {"list": lst(["-", "50", "50", "50", "50"])}}, "wind": {"wind_speed": {"list": lst(["-", "10", "10", "20", "20"])},
+          "wind_gust": {"list": lst(["-", "15", "30", "25", "26"])}, "wind_direction": {"list": lst(["-", "350", "10", "300", "300"])}},
+          "rainfall": {"daily": {"list": lst(["0.0", "0.0", "0.4", "0.4", "0.4"])}}, "solar_and_uvi": {"solar": {"list": lst(["-", "100", "200", "300", "400"])}}}}
+    df = ecowitt.parse_history(js, "S")
+    # points: 0:00 '-', 0:30, 1:00 | 1:30, 2:00 -> two complete hours, the first labelled 1:00 has only 0:30 and 1:00 valid
+    assert len(df) == 2 and abs(df["temp"].iloc[0] - 20.5) < 1e-6 and df["gust"].iloc[0] == 30 and df["precip"].iloc[0] == 0.4
+    assert df["wdir"].iloc[0] < 5 or df["wdir"].iloc[0] > 355          # circular mean of 350 and 10 is north, not 180

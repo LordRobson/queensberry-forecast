@@ -40,9 +40,14 @@ def ingest_obs():
                 days = 2 if known else C.TRAIN_DAYS
                 if since:   # a new station only needs history back to its start date
                     days = min(days, int((pd.Timestamp.now(tz="UTC") - pd.Timestamp(since)).days) + 2)
-                new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2, fill_plain=bool(since))
+                if C.STATIONS[st].get("source") == "ecowitt" and ecowitt.creds():
+                    # own station: Ecowitt.net has it in 0.1 degree steps and promptly (WU history rounds and lags a few hours)
+                    t0 = max(pd.Timestamp(since), pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)) if since else pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)
+                    new = ecowitt.hourly(st, t0)
+                else:
+                    new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2, fill_plain=bool(since))
                 if since and len(new):
-                    new = new[new["time_utc"] >= pd.Timestamp(since)]
+                    new = new[new["time_utc"] > pd.Timestamp(since)]     # hours are labelled by their end, so > keeps only data after `since`
             store.append(OBS_LOG, new, ["time_utc", "station"], ["time_utc"])
             log(f"{st}: {len(new)} hourly obs fetched")
         except Exception as e:  # one bad station must not stop the run
@@ -95,7 +100,7 @@ def live_station(now):
         df = df[df["time_utc"] >= now - pd.Timedelta(hours=36)]
         since = C.STATIONS.get(cfg["id"], {}).get("since")
         if since:   # nothing before install and calibration finished
-            df = df[df["time_utc"] >= pd.Timestamp(since)]
+            df = df[df["time_utc"] > pd.Timestamp(since)]
         out["obs"] = [{"t": x.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(x.temp), "rh": r(x.rh, 0), "wind": r(x.wind),
                        "gust": r(x.gust), "wdir": r(x.wdir, 0), "precip": r(x.precip, 2)} for x in df.itertuples()]
         cur = ecowitt.fetch_current() or wu.fetch_current(cfg["id"], key)   # newest reading, minutes old (Ecowitt also has solar)
@@ -340,6 +345,10 @@ def main():
     now = pd.Timestamp.now(tz="UTC").floor("h").as_unit("ns")
     ingest_obs()
     obs_raw = store.read(OBS_LOG, ["time_utc"])
+    if len(obs_raw):   # readings from before a station's start date (own station: before calibration) are never used
+        for st_, cfg_ in C.STATIONS.items():
+            if cfg_.get("since"):
+                obs_raw = obs_raw[~((obs_raw["station"] == st_) & (obs_raw["time_utc"] <= pd.Timestamp(cfg_["since"])))]
     if len(obs_raw):   # stations no longer in use (for example the earlier MetService one) stay out of everything shown
         obs_raw = obs_raw[obs_raw["station"].isin(C.STATIONS)]
     obs = to_property_height(obs_raw)

@@ -24,7 +24,7 @@ STATIONS = {
     "ICROMW76": {"weight": 0.5, "elev": 341},
     # Own station (WS3900 + WS69, 500 m). Readings count only from 'since' (install and calibration finished 11:00 NZ, 25 Dec).
     # It has zero weight until it has MIN_OBS_HOURS of matched readings, then it becomes the strongest voice.
-    "ICROMW99": {"weight": 2.0, "elev": 500, "own": True, "since": "2026-12-24T22:00:00Z"},
+    "ICROMW99": {"weight": 2.0, "elev": 500, "own": True, "since": "2026-12-24T22:00:00Z", "source": "ecowitt"},
 }
 # Own station, shown in "Right now" only (readings are not used for corrections until it is added to STATIONS above).
 LIVE_STATION = {"id": "ICROMW99", "elev": 500}

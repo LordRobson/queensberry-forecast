@@ -375,7 +375,7 @@ async function init() {
   try { [L, S, Wn] = await Promise.all([cleanJSON("data/latest.json"), cleanJSON("data/scorecard.json").catch(() => ({ rows: [], skill: [] })), cleanJSON("data/warnings.json").catch(() => null)]); }
   catch (e) { $("updated").textContent = "No forecast published yet. The first run of the GitHub Action creates it."; return; }
   // re-render only when the width changes: mobile URL-bar show/hide fires resize and would wipe an open tooltip
-  render(); let t, w = innerWidth;
+  render(); pollLive(); let t, w = innerWidth;
   addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; clearTimeout(t); t = setTimeout(render, 150); });
 }
 
@@ -399,10 +399,36 @@ function render() {
     ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
     : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;
 
-  controls(); warnings(); story(); live(all, P); tiles(H); chips(H, anyCorr); strip(H); charts(H, P, all); stationChart(all, P); table(all); scoreboard(); local();
+  CTX = { all, P }; controls(); warnings(); story(); live(all, P); tiles(H); chips(H, anyCorr); strip(H); charts(H, P, all); stationChart(all, P); table(all); scoreboard(); local();
   $("foot").textContent = "Free data: Open-Meteo models, Weather Underground station observations. Corrections are statistical and re-scored every run." +
     (Wn ? " Warnings: © Meteorological Service of New Zealand Limited, licensed CC BY 4.0, shown as published from MetService's official feed. MetService does not endorse this site." : "");
 }
+
+let CTX = null;
+const LIVE_URL = "https://raw.githubusercontent.com/LordRobson/queensberry-forecast/live/live.json";
+// The forecast rebuilds about hourly; the station reading is published to a small file every ~10 minutes, so poll that.
+async function pollLive() {
+  try {
+    const r = await fetch(LIVE_URL + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" });
+    if (r.ok && CTX && L) {
+      const j = await r.json(), cur = j.current;
+      if (cur && cur.t) {
+        L.live = L.live || { station: j.station, elev: j.elev, obs: [] };
+        const known = (L.live.obs || []).filter(o => !o.current), last = known.length ? Date.parse(known[known.length - 1].t) : 0;
+        L.live.obs = known.concat(Date.parse(cur.t) > last ? [cur] : []);
+      }
+    }
+  } catch (e) {}
+  if (CTX) live(CTX.all, CTX.P);          // also refreshes the "x min ago" text
+}
+setInterval(pollLive, 120000);
+// an open page also picks up a newly published forecast without a manual reload
+setInterval(async () => {
+  try {
+    const n = await cleanJSON("data/latest.json");
+    if (n && L && n.generated_at !== L.generated_at) { const keep = L.live; L = n; if (keep) { const cur = (keep.obs || []).filter(o => o.current); L.live = L.live || keep; const base = (L.live.obs || []).filter(o => !o.current); L.live.obs = base.concat(cur); } render(); }
+  } catch (e) {}
+}, 600000);
 
 function controls() {
   $("ctl").innerHTML = `<div class="seg" role="group" aria-label="Forecast range">${[24, 48].map(h => `<button type="button" data-h="${h}" aria-pressed="${VIEW.hrs === h}">Next ${h} h</button>`).join("")}</div>

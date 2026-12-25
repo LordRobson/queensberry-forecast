@@ -40,7 +40,7 @@ def ingest_obs():
                 days = 2 if known else C.TRAIN_DAYS
                 if since:   # a new station only needs history back to its start date
                     days = min(days, int((pd.Timestamp.now(tz="UTC") - pd.Timestamp(since)).days) + 2)
-                new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2)
+                new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2, fill_plain=bool(since))
                 if since and len(new):
                     new = new[new["time_utc"] >= pd.Timestamp(since)]
             store.append(OBS_LOG, new, ["time_utc", "station"], ["time_utc"])
@@ -91,7 +91,7 @@ def live_station(now):
     if not key and not ecowitt.creds():
         return out
     try:
-        df = wu.recent(cfg["id"], key, days=2) if key else pd.DataFrame({c: pd.Series([], dtype="float64") for c in ["temp", "rh", "wind", "gust", "wdir", "precip"]} | {"time_utc": pd.to_datetime([], utc=True)})
+        df = wu.recent(cfg["id"], key, days=2, fill_plain=True) if key else pd.DataFrame({c: pd.Series([], dtype="float64") for c in ["temp", "rh", "wind", "gust", "wdir", "precip"]} | {"time_utc": pd.to_datetime([], utc=True)})
         df = df[df["time_utc"] >= now - pd.Timedelta(hours=36)]
         since = C.STATIONS.get(cfg["id"], {}).get("since")
         if since:   # nothing before install and calibration finished

@@ -101,14 +101,14 @@ def fetch_day(station, day, key, decimal=True):
     raise WUError(f"WU request failed for {station} {day}: {last}")
 
 
-def recent(station, key, days=2, today=None, pause=0.3):
+def recent(station, key, days=2, today=None, pause=0.3, fill_plain=False):
     """Hourly obs for the last `days` local days (today included), as a long frame with a station column."""
     today = today or datetime.now(ZoneInfo(C.TZ)).date()
     frames = []
     for n in range(days):
         day = today - timedelta(days=n)
         f = parse_hourly(fetch_day(station, day, key))
-        if not len(f) or f["temp"].isna().any():
+        if fill_plain or not len(f) or f["temp"].isna().any():
             # A brand-new station can return nothing from the decimal-precision call for a while; the plain call has the
             # same readings rounded to whole numbers. Use it only to fill what the decimal call lacks.
             f = f.combine_first(parse_hourly(fetch_day(station, day, key, decimal=False)))

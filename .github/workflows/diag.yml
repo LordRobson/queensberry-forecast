@@ -18,4 +18,7 @@ jobs:
           restore-keys: obs-log-
       - env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
-        run: python -m src.wu_check
+          ECOWITT_APP_KEY: ${{ secrets.ECOWITT_APP_KEY }}
+          ECOWITT_API_KEY: ${{ secrets.ECOWITT_API_KEY }}
+          ECOWITT_MAC: ${{ secrets.ECOWITT_MAC }}
+        run: python -m src.ecowitt_check

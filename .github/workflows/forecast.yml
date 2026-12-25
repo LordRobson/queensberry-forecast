@@ -44,6 +44,9 @@ jobs:
       - name: Fetch, correct, log, verify, build dashboard
         env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
+          ECOWITT_APP_KEY: ${{ secrets.ECOWITT_APP_KEY }}
+          ECOWITT_API_KEY: ${{ secrets.ECOWITT_API_KEY }}
+          ECOWITT_MAC: ${{ secrets.ECOWITT_MAC }}
           MET_API_KEY: ${{ secrets.MET_API_KEY }}
         # Up to three attempts: a short network blip reaching Open-Meteo should not fail the whole run.
         run: |

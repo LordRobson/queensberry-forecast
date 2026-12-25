@@ -6,7 +6,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from . import config as C
+from . import ecowitt, config as C
 from . import alerts, metservice, narrative, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
@@ -88,20 +88,21 @@ def live_station(now):
         return None
     out = {"station": cfg["id"], "elev": cfg.get("elev"), "obs": []}
     key = wu.key_from_env()
-    if not key:
+    if not key and not ecowitt.creds():
         return out
     try:
-        df = wu.recent(cfg["id"], key, days=2)
+        df = wu.recent(cfg["id"], key, days=2) if key else pd.DataFrame({c: pd.Series([], dtype="float64") for c in ["temp", "rh", "wind", "gust", "wdir", "precip"]} | {"time_utc": pd.to_datetime([], utc=True)})
         df = df[df["time_utc"] >= now - pd.Timedelta(hours=36)]
         since = C.STATIONS.get(cfg["id"], {}).get("since")
         if since:   # nothing before install and calibration finished
             df = df[df["time_utc"] >= pd.Timestamp(since)]
         out["obs"] = [{"t": x.time_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(x.temp), "rh": r(x.rh, 0), "wind": r(x.wind),
                        "gust": r(x.gust), "wdir": r(x.wdir, 0), "precip": r(x.precip, 2)} for x in df.itertuples()]
-        cur = wu.fetch_current(cfg["id"], key)       # the newest reading, minutes old rather than up to an hour
+        cur = ecowitt.fetch_current() or wu.fetch_current(cfg["id"], key)   # newest reading, minutes old (Ecowitt also has solar)
         if cur and (not since or cur["t"] >= pd.Timestamp(since)) and cur["temp"] is not None:
             out["obs"].append({"t": cur["t"].strftime("%Y-%m-%dT%H:%M:%SZ"), "temp": r(cur["temp"]), "rh": r(cur["rh"], 0), "wind": r(cur["wind"]),
-                               "gust": r(cur["gust"]), "wdir": r(cur["wdir"], 0), "precip": r(cur["precip"], 1), "current": True})
+                               "gust": r(cur["gust"]), "wdir": r(cur["wdir"], 0), "precip": r(cur["precip"], 1),
+                               "solar": r(cur.get("solar"), 0), "current": True})
     except Exception as e:
         log(f"{cfg['id']}: live readings unavailable: {e}")
     return out

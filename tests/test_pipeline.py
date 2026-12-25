@@ -316,3 +316,14 @@ def test_wu_partial_hour_does_not_overwrite_full_hour():
         {"obsTimeUtc": "2026-12-24T23:20:00Z", "metric": {"tempAvg": 15.0}, "humidityAvg": 87}]}
     df = wu.parse_hourly(js)
     assert len(df) == 1 and df["temp"].iloc[0] == 16.0
+
+
+def test_ecowitt_parse_real_time():
+    from src import ecowitt
+    js = {"code": 0, "msg": "success", "time": "1766631600", "data": {
+        "outdoor": {"temperature": {"time": "1766631600", "unit": "C", "value": "21.4"}, "humidity": {"time": "1766631600", "unit": "%", "value": "48"}},
+        "wind": {"wind_speed": {"unit": "km/h", "value": "22.0"}, "wind_gust": {"value": "41.5"}, "wind_direction": {"value": "315"}},
+        "solar_and_uvi": {"solar": {"value": "842.1"}, "uvi": {"value": "7"}}, "rainfall": {"daily": {"value": "0.0"}}}}
+    got = ecowitt.parse_real_time(js)
+    assert got["temp"] == 21.4 and got["gust"] == 41.5 and got["wdir"] == 315 and got["solar"] == 842.1 and got["t"].year == 2025
+    assert ecowitt.parse_real_time({"code": 40010, "msg": "bad key"}) is None

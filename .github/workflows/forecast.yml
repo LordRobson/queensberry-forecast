@@ -57,8 +57,12 @@ jobs:
           git add data
           if ! git diff --staged --quiet; then
             git commit -m "data: $(date -u +%Y-%m-%dT%H:%MZ)"
-            git pull --rebase
-            git push
+            # Two runs close together can both add the same log rows. The logs rebuild from the next run, so on a
+            # conflict keep what is already upstream and drop this run's data commit instead of failing the deploy.
+            if ! git pull --rebase; then
+              git rebase --skip || git rebase --abort || true
+            fi
+            git push || echo "data commit skipped"
           fi
 
       - uses: actions/configure-pages@v5

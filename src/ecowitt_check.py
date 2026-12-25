@@ -12,10 +12,9 @@ for cyc in ("30min",):
     def walk(d, pre=""):
         for k, v in (d or {}).items():
             if isinstance(v, dict) and "list" in v:
-                L = v["list"]; ks = list(L)[:2] + list(L)[-2:] if isinstance(L, dict) else []
-                print("  ", pre + k, v.get("unit"), "n =", len(L), [(kk, L[kk]) for kk in ks] if isinstance(L, dict) else L[:2])
+                L = {kk: vv for kk, vv in v["list"].items() if vv not in ("-", None, "")}
+                last = list(L.items())[-3:]
+                print("KEY", pre + k, v.get("unit"), "n_valid =", len(L), "of", len(v["list"]), "last:", last)
             elif isinstance(v, dict):
                 walk(v, pre + k + ".")
     walk(js.get("data"))
-    import json
-    print("   RAW:", json.dumps(js.get("data"))[:700])

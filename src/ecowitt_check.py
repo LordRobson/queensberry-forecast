@@ -4,7 +4,7 @@ from . import ecowitt
 app, api, mac = ecowitt.creds()
 end = pd.Timestamp.now(tz="UTC"); start = end - pd.Timedelta(hours=20)
 nz = lambda t: t.tz_convert("Pacific/Auckland").strftime("%Y-%m-%d %H:%M:%S")
-for cyc in ("30min", "5min"):
+for cyc in ("30min",):
     r = requests.get("https://api.ecowitt.net/api/v3/device/history", params={"application_key": app, "api_key": api, "mac": mac,
         "start_date": nz(start), "end_date": nz(end), "cycle_type": cyc, "call_back": "outdoor,wind,rainfall,solar_and_uvi", **ecowitt.UNITS}, timeout=60)
     js = r.json() if r.text.strip() else {}
@@ -17,3 +17,5 @@ for cyc in ("30min", "5min"):
             elif isinstance(v, dict):
                 walk(v, pre + k + ".")
     walk(js.get("data"))
+    import json
+    print("   RAW:", json.dumps(js.get("data"))[:700])

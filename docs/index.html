@@ -392,7 +392,7 @@ function render() {
   const now = Date.parse(L.issue_time), H = all.filter(h => h.ms <= now + VIEW.hrs * 36e5);
   const gen = Date.parse(L.generated_at), age = (Date.now() - gen) / 36e5;
   $("title").textContent = L.location.name;
-  $("updated").textContent = `Forecast built ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago · models: ${L.models.join(", ")}`;
+  $("updated").textContent = `Forecast built ${full(gen)} · ${age < 1 ? Math.max(1, Math.round(age * 60)) + " min" : age.toFixed(1) + " h"} ago`;
   $("banner").innerHTML = age > 3 ? `<div class="banner warn">▲ This forecast is ${age.toFixed(0)} hours old. The hourly update may have failed — check the Actions tab on GitHub.</div>` : "";
   const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
   const noObs = Object.values(L.stations).every(s => !s.n_train);

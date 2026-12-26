@@ -32,7 +32,7 @@ def parse_hourly(js, precip_mode=None):
     for o in js.get("observations", []) or []:
         m = o.get("metric") or {}
         t0 = pd.Timestamp(o["obsTimeUtc"])
-        if 10 < t0.minute < 50:   # the hour in progress: not a finished hourly record, and it would overwrite the last full one
+        if 2 < t0.minute < 50:   # the hour in progress: not a finished hourly record, and it would overwrite the last full one
             continue
         rows.append({
             "time_utc": t0.round("h"),
@@ -101,11 +101,37 @@ def fetch_day(station, day, key, decimal=True):
     raise WUError(f"WU request failed for {station} {day}: {last}")
 
 
+def fetch_7day(station, key, decimal=True):
+    """Last 7 days of hourly records in one call. Unlike history-by-date, which sometimes returns only the first record
+    of a day, this stays current and complete."""
+    params = {"stationId": station, "format": "json", "units": "m", "apiKey": key}
+    if decimal:
+        params["numericPrecision"] = "decimal"
+    last = None
+    for attempt in range(3):
+        try:
+            r = requests.get("https://api.weather.com/v2/pws/observations/hourly/7day", params=params, timeout=30)
+            if r.status_code == 200 and r.text.strip():
+                return r.json()
+            if r.status_code in (204, 404):
+                return {}
+            last = WUError(f"HTTP {r.status_code}")
+        except requests.RequestException as e:
+            last = e
+        time.sleep(2 + 3 * attempt)
+    raise WUError(f"{station}: {last}")
+
+
 def recent(station, key, days=2, today=None, pause=0.3, fill_plain=False):
     """Hourly obs for the last `days` local days (today included), as a long frame with a station column."""
     today = today or datetime.now(ZoneInfo(C.TZ)).date()
     frames = []
-    for n in range(days):
+    if days <= 7 and not os.environ.get("WU_BY_DATE"):
+        f = parse_hourly(fetch_7day(station, key))
+        if fill_plain or not len(f) or f["temp"].isna().any():
+            f = f.combine_first(parse_hourly(fetch_7day(station, key, decimal=False)))
+        frames = [f]
+    for n in range(0 if frames else days):
         day = today - timedelta(days=n)
         f = parse_hourly(fetch_day(station, day, key))
         if fill_plain or not len(f) or f["temp"].isna().any():

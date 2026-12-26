@@ -83,29 +83,93 @@ def _cols(df, var):
     return [c for c in df.columns if c.startswith(var + "|")]
 
 
-def circ_mean(deg_df):
+def circ_mean(deg_df, w=None):
     rad = np.deg2rad(deg_df.astype(float))
-    u = np.sin(rad).mean(axis=1)
-    v = np.cos(rad).mean(axis=1)
+    if w is None:
+        u = np.sin(rad).mean(axis=1); v = np.cos(rad).mean(axis=1)
+    else:
+        wt = pd.Series(w).reindex([c for c in deg_df.columns]).to_numpy(dtype=float)
+        m = deg_df.notna().to_numpy() * wt
+        den = m.sum(axis=1)
+        u = pd.Series((np.sin(rad).fillna(0).to_numpy() * m).sum(axis=1) / np.where(den == 0, np.nan, den), index=deg_df.index)
+        v = pd.Series((np.cos(rad).fillna(0).to_numpy() * m).sum(axis=1) / np.where(den == 0, np.nan, den), index=deg_df.index)
     out = (np.degrees(np.arctan2(u, v)) + 360) % 360
     return out.where(deg_df.notna().any(axis=1))
 
 
-def blend(df):
-    """Equal-weight blend of the models, plus spread and a 'share of models that say wet'."""
+def _wmean(df, cols, w):
+    """Weighted mean across model columns, ignoring models with no value at that hour."""
+    wt = np.array([w[c.split("|", 1)[1]] for c in cols], dtype=float)
+    vals = df[cols].to_numpy(dtype=float)
+    m = ~np.isnan(vals) * wt
+    den = m.sum(axis=1)
+    return pd.Series(np.where(den > 0, np.nansum(vals * m, axis=1) / np.where(den == 0, 1, den), np.nan), index=df.index)
+
+
+def blend(df, weights=None):
+    """Blend of the models, plus spread and a 'share of models that say wet'.
+    weights: {variable: {model: weight}} from model_weights(); None means equal weights (the plain baseline)."""
     out = pd.DataFrame(index=df.index)
+    def w_for(v):
+        return (weights or {}).get(v)
     for v in ["temp", "dew", "cloud", "wind", "gust", "precip"]:
         c = _cols(df, v)
-        out[v] = df[c].mean(axis=1) if c else np.nan
+        w = w_for(v)
+        out[v] = (df[c].mean(axis=1) if w is None else _wmean(df, c, w)) if c else np.nan
     for v in ["temp", "wind"]:
         c = _cols(df, v)
         out[v + "_sd"] = df[c].std(axis=1, ddof=0) if c else np.nan
     c = _cols(df, "wdir")
-    out["wdir"] = circ_mean(df[c]) if c else np.nan
+    w = w_for("wdir")
+    out["wdir"] = (circ_mean(df[c]) if w is None else circ_mean(df[c], {x: w[x.split("|", 1)[1]] for x in c})) if c else np.nan
     pc = _cols(df, "precip")
     if pc:
         known = df[pc].notna().sum(axis=1).replace(0, np.nan)
-        out["p_rain_raw"] = (df[pc] >= C.WET_MM).sum(axis=1) / known
+        wet = (df[pc] >= C.WET_MM).astype(float).where(df[pc].notna())
+        w = w_for("precip")
+        out["p_rain_raw"] = (wet.sum(axis=1) / known) if w is None else _wmean(wet.rename(columns=lambda x: x), pc, w)
     else:
         out["p_rain_raw"] = np.nan
     return out
+
+
+MIN_WEIGHT = 0.10      # no model is ever switched off completely
+WEIGHT_DAYS = 30       # recent skill window
+
+
+def model_weights(hist_raw, obs, end, days=WEIGHT_DAYS, min_hours=72):
+    """Weight each model by its recent accuracy against the stations (inverse squared error, with a floor).
+    obs: hourly station readings already shifted to the property height. Returns {variable: {model: weight}} or None."""
+    if hist_raw is None or obs is None or not len(obs):
+        return None
+    t0 = end - pd.Timedelta(days=days)
+    o = obs[(obs["time_utc"] > t0) & (obs["time_utc"] <= end)]
+    if not len(o):
+        return None
+    truth = o.groupby("time_utc")[["temp", "wind", "gust"]].mean()
+    wd = o.dropna(subset=["wdir"]).groupby("time_utc")["wdir"].apply(
+        lambda d: (np.degrees(np.arctan2(np.sin(np.deg2rad(d)).mean(), np.cos(np.deg2rad(d)).mean())) + 360) % 360)
+    truth["wdir"] = wd
+    out = {}
+    for v in ["temp", "wind", "gust", "wdir"]:
+        errs = {}
+        for c in _cols(hist_raw, v):
+            m = c.split("|", 1)[1]
+            j = pd.concat([hist_raw[c], truth[v]], axis=1, keys=["f", "o"]).dropna()
+            j = j[(j.index > t0) & (j.index <= end)]
+            if len(j) < min_hours:
+                continue
+            d = (j["f"] - j["o"]).abs()
+            if v == "wdir":
+                d = d.where(d <= 180, 360 - d)
+            errs[m] = float(d.mean())
+        if len(errs) < 2:
+            continue
+        inv = pd.Series({m: 1.0 / max(e, 0.05) ** 2 for m, e in errs.items()})
+        w = inv / inv.sum()
+        for _ in range(3):                      # apply the floor, then renormalise
+            w = w.clip(lower=MIN_WEIGHT); w = w / w.sum()
+        out[v] = {m: round(float(x), 3) for m, x in w.items()}
+    if "temp" in out:
+        out["dew"] = out["temp"]
+    return out or None

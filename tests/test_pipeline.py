@@ -341,3 +341,20 @@ def test_ecowitt_history_hourly():
     # points: 0:00 '-', 0:30, 1:00 | 1:30, 2:00 -> two complete hours, the first labelled 1:00 has only 0:30 and 1:00 valid
     assert len(df) == 2 and abs(df["temp"].iloc[0] - 20.5) < 1e-6 and df["gust"].iloc[0] == 30 and df["precip"].iloc[0] == 0.4
     assert df["wdir"].iloc[0] < 5 or df["wdir"].iloc[0] > 355          # circular mean of 350 and 10 is north, not 180
+
+
+def test_model_weights_favour_the_accurate_model():
+    from src import openmeteo
+    idx = pd.date_range("2026-11-01", periods=24 * 20, freq="h", tz="UTC").as_unit("ns")
+    truth = pd.Series(10 + 5 * np.sin(np.arange(len(idx)) / 4), index=idx)
+    raw = pd.DataFrame(index=idx)
+    for m, off in (("ecmwf", 2.0), ("icon", 0.3), ("gfs", 4.0)):
+        for v in ("temp", "wind", "gust", "wdir"):
+            raw[f"{v}|{m}"] = truth + off if v == "temp" else 10.0 + off
+    obs = pd.DataFrame({"time_utc": idx, "station": "A", "temp": truth.values, "wind": 10.0, "gust": 10.0, "wdir": 10.0})
+    w = openmeteo.model_weights(raw, obs, idx[-1], days=15)
+    assert w["temp"]["icon"] > 0.6 and w["temp"]["gfs"] >= openmeteo.MIN_WEIGHT - 1e-9 and abs(sum(w["temp"].values()) - 1) < 0.01
+    b_eq, b_w = openmeteo.blend(raw), openmeteo.blend(raw, w)
+    err = lambda b: (b["temp"] - truth).abs().mean()
+    assert err(b_w) < err(b_eq)                                    # weighting beats the equal blend when one model is better
+    assert openmeteo.model_weights(raw.iloc[:10], obs, idx[-1]) is None   # too little history: stay with equal weights

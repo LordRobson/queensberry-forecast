@@ -253,7 +253,7 @@ def obs_combined(obs_adj):
     return out
 
 
-def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None, nowcast_info=None):
+def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None, nowcast_info=None, model_w=None):
     C.SITE.mkdir(parents=True, exist_ok=True)
     (C.SITE / "data").mkdir(exist_ok=True)
     hourly = [hour_row(t, blend.loc[t], qb.loc[t], per_station, fc) for t in qb.index]
@@ -289,6 +289,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
         "live": live,
         "nowcast": nowcast_info or {},
         "foehn_obs": foehn_obs,
+        "model_weights": model_w,
         "recent_obs": recent,
         # test mode: observations from a far-away station are logged and scored but never adjust the forecast
         "obs_private": C.OBS_SOURCE == "metservice",   # readings exist but may not be shown (MetService terms)
@@ -355,14 +356,16 @@ def main():
 
     fc_all = openmeteo.fetch_forecast()
     fc = fc_all[(fc_all.index > now) & (fc_all.index <= now + pd.Timedelta(hours=C.FORECAST_HOURS))]
-    blend = openmeteo.blend(fc)
-
     try:
         hist_raw = openmeteo.fetch_history(now - pd.Timedelta(days=C.TRAIN_DAYS), now)
-        hist = openmeteo.blend(hist_raw)
     except Exception as e:
         log(f"history fetch failed, corrections stay at last known state (identity): {e}")
-        hist_raw, hist = None, None
+        hist_raw = None
+    mw = openmeteo.model_weights(hist_raw, obs, now) if getattr(C, "WEIGHT_MODELS", True) else None
+    if mw:
+        log("model weights (temp/wind/gust/wdir): " + " | ".join(f"{v}: " + ", ".join(f"{m} {w:.2f}" for m, w in mw[v].items()) for v in ("temp", "wind", "gust", "wdir") if v in mw))
+    blend = openmeteo.blend(fc, mw)
+    hist = openmeteo.blend(hist_raw, mw) if hist_raw is not None else None
 
     per_station, correctors = {}, {}
     for st in C.STATIONS:
@@ -382,7 +385,7 @@ def main():
     if len(corr_log):
         corr_log = corr_log[corr_log["station"].isin(C.STATIONS)]
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
-    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now), nowcast_info)
+    build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now), nowcast_info, mw)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
     try:
         warn = alerts.fetch_alerts()

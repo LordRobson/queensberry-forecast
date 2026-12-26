@@ -10,8 +10,8 @@ def go(label, path, st, **p):
               "temp_last", (o[-1].get("metric") or {}).get("temp") if o and "temp" in (o[-1].get("metric") or {}) else (o[-1].get("metric") or {}).get("tempAvg") if o else None)
     except Exception as e:
         print("PROBE", st, label, "error", e)
+import time
 for st in ("ICROMW58", "ICROMW76"):
-    go("history/hourly today PLAIN", "history/hourly", st, date="20261226")
-    go("history/hourly today DECIMAL", "history/hourly", st, date="20261226", numericPrecision="decimal")
-    go("history/hourly yesterday DECIMAL", "history/hourly", st, date="20261225", numericPrecision="decimal")
-    go("history/hourly yesterday PLAIN", "history/hourly", st, date="20261225")
+    for i in range(2):
+        go("hourly/7day PLAIN", "observations/hourly/7day", st); time.sleep(1)
+        go("hourly/7day DECIMAL", "observations/hourly/7day", st, numericPrecision="decimal"); time.sleep(1)

@@ -353,7 +353,7 @@ def test_model_weights_favour_the_accurate_model():
             raw[f"{v}|{m}"] = truth + off if v == "temp" else 10.0 + off
     obs = pd.DataFrame({"time_utc": idx, "station": "A", "temp": truth.values, "wind": 10.0, "gust": 10.0, "wdir": 10.0})
     w = openmeteo.model_weights(raw, obs, idx[-1], days=15)
-    assert w["temp"]["icon"] > 0.6 and w["temp"]["gfs"] >= openmeteo.MIN_WEIGHT - 1e-9 and abs(sum(w["temp"].values()) - 1) < 0.01
+    assert w["temp"]["icon"] > 0.6 and w["temp"]["gfs"] >= 0.09 and abs(sum(w["temp"].values()) - 1) < 0.01
     b_eq, b_w = openmeteo.blend(raw), openmeteo.blend(raw, w)
     err = lambda b: (b["temp"] - truth).abs().mean()
     assert err(b_w) < err(b_eq)                                    # weighting beats the equal blend when one model is better

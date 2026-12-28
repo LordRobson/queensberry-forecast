@@ -254,14 +254,15 @@ def obs_combined(obs_adj):
 
 
 def rain_check(raw_log, corr_log, obs, now, days=10):
-    """Per NZ day: rain the stations measured against the forecast issued the evening before, over the hours that have observations."""
+    """Per NZ day: rain your own station measured against the forecast issued the evening before, over the hours that have observations."""
     if not len(obs) or not len(raw_log):
         return {"days": []}
     o = obs.dropna(subset=["precip"]).copy()
     if not len(o):
         return {"days": []}
-    hourly = o.groupby("time_utc")["precip"].mean()
-    own = o[o["station"] == C.LIVE_STATION["id"]].groupby("time_utc")["precip"].sum()
+    hourly = o[o["station"] == C.LIVE_STATION["id"]].groupby("time_utc")["precip"].sum()      # your own station only
+    if not len(hourly):
+        return {"days": []}
     raw = raw_log.copy()
     pc = [c for c in raw.columns if c.startswith("precip|")]
     raw["mm"] = raw[pc].mean(axis=1)
@@ -276,10 +277,7 @@ def rain_check(raw_log, corr_log, obs, now, days=10):
             continue
         issue = raw_log[raw_log["issue_time"] < d0.tz_convert("UTC")]["issue_time"].max() if (raw_log["issue_time"] < d0.tz_convert("UTC")).any() else None
         row = {"date": day, "hours": int(len(hrs)), "obs_mm": r(hrs.sum(), 1), "obs_wet_h": int((hrs >= C.WET_MM).sum()),
-               "own_mm": None, "fc_mm": None, "fc_wet_h": None, "fc_peak": None}
-        oh = own[own.index.isin(hrs.index)]
-        if len(oh) >= 3:
-            row["own_mm"] = r(oh.sum(), 1)
+               "fc_mm": None, "fc_wet_h": None, "fc_peak": None}
         if issue is not None and pd.notna(issue):
             f = raw[(raw["issue_time"] == issue) & raw["valid_time"].isin(hrs.index)]
             if len(f):

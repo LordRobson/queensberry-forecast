@@ -661,7 +661,7 @@ function rainCheck() {
   const nz = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-NZ", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const rows = days.map(d => `<tr><td>${nz(d.date)}</td><td>${bar(d.obs_mm, css("--s1"))}</td><td>${bar(d.fc_mm, css("--s2"))}</td><td>${d.obs_wet_h}</td><td>${d.fc_wet_h == null ? "–" : d.fc_wet_h.toFixed(1)}</td><td>${d.fc_peak == null ? "–" : Math.round(d.fc_peak * 100) + "%"}</td></tr>`).join("");
   const have = days.filter(d => d.fc_mm != null), so = have.reduce((s, d) => s + d.obs_mm, 0), sf = have.reduce((s, d) => s + d.fc_mm, 0);
-  el.innerHTML = `<h2>Rain: what fell vs what was forecast</h2><p class="sub">Per day, using the forecast issued the evening before and only the hours with station readings. Observed is the average of your stations. Rain is patchy, so a small difference between stations is normal.</p>
+  el.innerHTML = `<h2>Rain: what fell vs what was forecast</h2><p class="sub">Per day, using the forecast issued the evening before and only the hours with station readings. Rain that fell is from your own station only. The forecast is for the area, so small differences are normal.</p>
     <div class="scroll"><table><thead><tr><th>Day</th><th>Fell (mm)</th><th>Forecast (mm)</th><th>Wet hours</th><th>Expected wet hours</th><th>Peak chance</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="small">${have.length ? `Over these ${have.length} days: ${so.toFixed(1)} mm fell against ${sf.toFixed(1)} mm forecast.` : ""} A wet hour is ${RC.wet_mm ?? 0.2} mm or more. "Expected wet hours" adds up the hourly rain chances.</p>`;
 }

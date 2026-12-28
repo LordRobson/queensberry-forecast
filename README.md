@@ -100,4 +100,4 @@ MetService data. Readings in `data/obs_log.csv` are not committed (git-ignored, 
 
 ## Rain check
 
-The dashboard has a "Rain: what fell vs what was forecast" card. For each of the last 10 days it compares the stations' measured rain (mm and wet hours, averaged across stations) with the forecast issued the evening before (mm, expected wet hours and peak chance), using only hours that have readings. Built by `rain_check` in `src/run.py` into `data/rain.json`.
+The dashboard has a "Rain: what fell vs what was forecast" card. For each of the last 10 days it compares the own station's measured rain (mm and wet hours, from the own station ICROMW99 only) with the forecast issued the evening before (mm, expected wet hours and peak chance), using only hours that have readings. Built by `rain_check` in `src/run.py` into `data/rain.json`.

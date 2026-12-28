@@ -253,6 +253,47 @@ def obs_combined(obs_adj):
     return out
 
 
+def rain_check(raw_log, corr_log, obs, now, days=10):
+    """Per NZ day: rain the stations measured against the forecast issued the evening before, over the hours that have observations."""
+    if not len(obs) or not len(raw_log):
+        return {"days": []}
+    o = obs.dropna(subset=["precip"]).copy()
+    if not len(o):
+        return {"days": []}
+    hourly = o.groupby("time_utc")["precip"].mean()
+    own = o[o["station"] == C.LIVE_STATION["id"]].groupby("time_utc")["precip"].sum()
+    raw = raw_log.copy()
+    pc = [c for c in raw.columns if c.startswith("precip|")]
+    raw["mm"] = raw[pc].mean(axis=1)
+    cl = corr_log[corr_log["station"].isin(C.STATIONS)] if len(corr_log) else corr_log
+    out = []
+    local = hourly.index.tz_convert(C.TZ)
+    for day in sorted(set(local.strftime("%Y-%m-%d")))[-days:]:
+        d0 = pd.Timestamp(day, tz=C.TZ)
+        d1 = d0 + pd.Timedelta(days=1)
+        hrs = hourly[(hourly.index > d0.tz_convert("UTC")) & (hourly.index <= d1.tz_convert("UTC"))]
+        if len(hrs) < 3:
+            continue
+        issue = raw_log[raw_log["issue_time"] < d0.tz_convert("UTC")]["issue_time"].max() if (raw_log["issue_time"] < d0.tz_convert("UTC")).any() else None
+        row = {"date": day, "hours": int(len(hrs)), "obs_mm": r(hrs.sum(), 1), "obs_wet_h": int((hrs >= C.WET_MM).sum()),
+               "own_mm": None, "fc_mm": None, "fc_wet_h": None, "fc_peak": None}
+        oh = own[own.index.isin(hrs.index)]
+        if len(oh) >= 3:
+            row["own_mm"] = r(oh.sum(), 1)
+        if issue is not None and pd.notna(issue):
+            f = raw[(raw["issue_time"] == issue) & raw["valid_time"].isin(hrs.index)]
+            if len(f):
+                row["fc_mm"] = r(f["mm"].sum(), 1)
+            c = cl[(cl["issue_time"] == issue) & cl["valid_time"].isin(hrs.index)] if len(cl) else cl
+            if len(c):
+                pm = c.groupby("valid_time")["p_rain"].mean()
+                row["fc_wet_h"] = r(pm.sum(), 1)
+                row["fc_peak"] = r(pm.max(), 2)
+            row["issued"] = issue.strftime("%Y-%m-%dT%H:%MZ")
+        out.append(row)
+    return {"days": out[::-1], "wet_mm": C.WET_MM}
+
+
 def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, hist=None, live=None, nowcast_info=None, model_w=None):
     C.SITE.mkdir(parents=True, exist_ok=True)
     (C.SITE / "data").mkdir(exist_ok=True)
@@ -387,6 +428,10 @@ def main():
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
     build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now), nowcast_info, mw)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
+    try:
+        (C.SITE / "data" / "rain.json").write_text(json.dumps(rain_check(raw_log, corr_log, obs, now), separators=(",", ":"), default=float))
+    except Exception as e:
+        log(f"rain check failed: {e!r}")
     try:
         warn = alerts.fetch_alerts()
     except Exception as e:  # fetch_alerts should never raise, but warnings must never break the forecast

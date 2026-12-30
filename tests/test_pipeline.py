@@ -358,3 +358,15 @@ def test_model_weights_favour_the_accurate_model():
     err = lambda b: (b["temp"] - truth).abs().mean()
     assert err(b_w) < err(b_eq)                                    # weighting beats the equal blend when one model is better
     assert openmeteo.model_weights(raw.iloc[:10], obs, idx[-1]) is None   # too little history: stay with equal weights
+
+
+def test_wu_running_rain_total_with_one_wet_day_and_a_gap():
+    # regression: with a single wet day and a missing record, the old auto-detect read the running total as hourly (10x rain)
+    idx = pd.date_range("2026-12-27 11:00", "2026-12-29 11:00", freq="h", tz="UTC")     # NZ days 28 and 29 (08:00 offset irrelevant)
+    loc = idx.tz_convert("Pacific/Auckland")
+    tot = pd.Series(0.0, index=idx)
+    tot[(loc.day == 28) & (loc.hour >= 13)] = 3.0
+    tot[(loc.day == 28) & (loc.hour >= 18)] = 5.0
+    tot.iloc[20] = np.nan
+    out = wu._fix_precip(tot)
+    assert abs(out.sum() - 5.0) < 1e-9 and out.max() <= 3.0

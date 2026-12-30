@@ -55,22 +55,22 @@ def parse_hourly(js, precip_mode=None):
 
 
 def _fix_precip(s, mode=None):
-    """precipTotal might be hourly or a running daily total. Detect and convert to hourly mm."""
-    s = s.fillna(0.0)
-    mode = mode or os.environ.get("WU_PRECIP_MODE") or None
-    days = s.index.tz_convert(C.TZ).date
-    groups = [g for _, g in s.groupby(days)]
-    if mode is None:
-        wet_days = [g for g in groups if len(g) >= 6 and g.max() > 0]
-        mode = "cumulative" if wet_days and all(g.is_monotonic_increasing for g in wet_days) else "hourly"
+    """WU's hourly records carry precipTotal as the running total for the local day (it resets at local midnight).
+    Convert it to rain per hour. Set WU_PRECIP_MODE=hourly if a station ever reports per-hour amounts.
+    A missing record keeps the previous total (so a gap cannot look like a reset), and a day whose first record is
+    not at the start of the local day (the edge of a 7-day window) cannot tell what fell earlier, so that hour is 0."""
+    mode = mode or os.environ.get("WU_PRECIP_MODE") or "cumulative"
     if mode == "hourly":
-        return s
+        return s.fillna(0.0)
+    local = s.index.tz_convert(C.TZ)
     parts = []
-    for g in groups:
+    for _, g in s.groupby(local.date):
+        g = g.ffill()
         d = g.diff()
-        d.iloc[0] = g.iloc[0]
-        parts.append(d.clip(lower=0))
-    return pd.concat(parts)
+        first_local = g.index[0].tz_convert(C.TZ)
+        d.iloc[0] = (g.iloc[0] if first_local.hour <= 1 else 0.0)
+        parts.append(d.fillna(0.0).clip(lower=0))
+    return pd.concat(parts).reindex(s.index)
 
 
 def fetch_day(station, day, key, decimal=True):

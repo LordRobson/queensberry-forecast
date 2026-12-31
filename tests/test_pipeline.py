@@ -370,3 +370,22 @@ def test_wu_running_rain_total_with_one_wet_day_and_a_gap():
     tot.iloc[20] = np.nan
     out = wu._fix_precip(tot)
     assert abs(out.sum() - 5.0) < 1e-9 and out.max() <= 3.0
+
+
+def test_history_cache_tops_up_and_survives_a_refused_call(tmp_path, monkeypatch):
+    idx = pd.date_range("2026-12-01", "2026-12-20 23:00", freq="h", tz="UTC")
+    full = pd.DataFrame({"temp|ecmwf": np.arange(len(idx), dtype=float)}, index=idx); full.index.name = "valid_time"
+    calls = []
+    def fake(a, b):
+        calls.append((pd.Timestamp(a), pd.Timestamp(b)))
+        return full[(full.index >= pd.Timestamp(a).floor("D")) & (full.index <= pd.Timestamp(b))]
+    monkeypatch.setattr(openmeteo, "fetch_history", fake)
+    path = tmp_path / "h.csv"
+    a = openmeteo.fetch_history_cached(pd.Timestamp("2026-12-05", tz="UTC"), pd.Timestamp("2026-12-20 12:00", tz="UTC"), path)
+    b = openmeteo.fetch_history_cached(pd.Timestamp("2026-12-05", tz="UTC"), pd.Timestamp("2026-12-20 22:00", tz="UTC"), path)
+    assert calls[1][0] > calls[0][0] + pd.Timedelta(days=10)          # second call only asked for the newest days
+    assert b.index.max() >= pd.Timestamp("2026-12-20 20:00", tz="UTC") and len(b) >= len(a)
+    def refused(a, b): raise RuntimeError("Open-Meteo 429: Daily API request limit exceeded")
+    monkeypatch.setattr(openmeteo, "fetch_history", refused)
+    c = openmeteo.fetch_history_cached(pd.Timestamp("2026-12-05", tz="UTC"), pd.Timestamp("2026-12-21", tz="UTC"), path)
+    assert len(c) == len(b)

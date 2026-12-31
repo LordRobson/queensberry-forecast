@@ -11,6 +11,7 @@ from . import alerts, metservice, narrative, openmeteo, store, verify, wu
 from .correct import Corrector, SECTOR_NAMES, sector
 
 OBS_LOG = C.DATA / "obs_log.csv"
+HIST_STATE = {"ok": True}     # False when the model-history call failed and nothing cached could stand in
 RAW_LOG = C.DATA / "forecast_raw_log.csv"
 CORR_LOG = C.DATA / "forecast_corr_log.csv"
 HISTORY = C.DATA / "scorecard_history.csv"
@@ -318,7 +319,7 @@ def build_site(now, fc, blend, per_station, qb, correctors, obs, hist_raw=None, 
     latest = {
         "generated_at": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
         "issue_time": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "location": C.LOCATION, "tz": C.TZ,
+        "location": C.LOCATION, "tz": C.TZ, "history_ok": HIST_STATE["ok"],
         "models": list(C.MODELS),
         "stations": {s: {"weight": weights_for(correctors)[s], "elev": C.STATIONS[s].get("elev"), "own": bool(C.STATIONS[s].get("own")),
                          **correctors[s].summary()} for s in per_station},
@@ -396,10 +397,12 @@ def main():
     fc_all = openmeteo.fetch_forecast()
     fc = fc_all[(fc_all.index > now) & (fc_all.index <= now + pd.Timedelta(hours=C.FORECAST_HOURS))]
     try:
-        hist_raw = openmeteo.fetch_history(now - pd.Timedelta(days=C.TRAIN_DAYS), now)
+        hist_raw = openmeteo.fetch_history_cached(now - pd.Timedelta(days=C.TRAIN_DAYS), now, C.DATA / "hist_cache.csv")
+        HIST_STATE["ok"] = True
     except Exception as e:
         log(f"history fetch failed, corrections stay at last known state (identity): {e}")
         hist_raw = None
+        HIST_STATE["ok"] = False
     mw = openmeteo.model_weights(hist_raw, obs, now) if getattr(C, "WEIGHT_MODELS", True) else None
     if mw:
         log("model weights (temp/wind/gust/wdir): " + " | ".join(f"{v}: " + ", ".join(f"{m} {w:.2f}" for m, w in mw[v].items()) for v in ("temp", "wind", "gust", "wdir") if v in mw))

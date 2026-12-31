@@ -37,7 +37,9 @@ jobs:
       - name: Restore private observation log
         uses: actions/cache@v4
         with:
-          path: data/obs_log.csv
+          path: |
+            data/obs_log.csv
+            data/hist_cache.csv
           key: obs-log-${{ github.run_id }}
           restore-keys: obs-log-
 

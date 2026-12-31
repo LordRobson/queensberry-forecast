@@ -1,6 +1,7 @@
 """Open-Meteo client (free, no key for non-commercial use) plus multi-model blending."""
 import time
 
+import os
 import numpy as np
 import pandas as pd
 import requests
@@ -23,8 +24,8 @@ def _get(url, params, tries=5):
             if r.status_code == 200:
                 return r.json()
             last = RuntimeError(f"Open-Meteo {r.status_code}: {r.text[:200]}")
-            if r.status_code in (400, 404):
-                break
+            if r.status_code in (400, 404) or (r.status_code == 429 and "Daily" in r.text):
+                break           # a daily limit will not clear in seconds, so do not sit through the retries
         except requests.RequestException as e:
             last = e
         if i < tries - 1:
@@ -77,6 +78,36 @@ def fetch_history(start, end):
     p["start_date"] = pd.Timestamp(start).strftime("%Y-%m-%d")
     p["end_date"] = pd.Timestamp(end).strftime("%Y-%m-%d")
     return parse(_get(HISTORY_URL, p))
+
+
+def fetch_history_cached(start, end, path, overlap_days=3):
+    """Same as fetch_history, but keeps the archive in `path` and only asks Open-Meteo for the newest days.
+    Cuts the request load a lot and means a refused or failed call still leaves the last good history to train on.
+    Raises only when the call fails and there is nothing cached that reaches back to `start`."""
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    old = None
+    try:
+        if os.path.exists(path):
+            old = pd.read_csv(path, index_col=0, parse_dates=True)
+            old.index = utc(old.index)
+            old.index.name = "valid_time"
+    except Exception:
+        old = None
+    covered = old is not None and len(old) and old.index.min() <= start + pd.Timedelta(days=1)
+    try:
+        t0 = max(start, old.index.max().floor("D") - pd.Timedelta(days=overlap_days)) if covered else start
+        new = fetch_history(t0, end)
+        df = new.combine_first(old) if covered else new
+    except Exception:
+        if covered:
+            return old[old.index >= start]
+        raise
+    df = df[df.index >= start - pd.Timedelta(days=1)].sort_index()
+    try:
+        df.to_csv(path, float_format="%.3f")
+    except Exception:
+        pass
+    return df
 
 
 def _cols(df, var):

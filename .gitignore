@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .env
 data/obs_log.csv
+data/hist_cache.csv

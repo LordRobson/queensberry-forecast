@@ -399,6 +399,7 @@ function render() {
   const anyCorr = Object.values(L.stations).some(s => s.active && s.active.length);
   const noObs = Object.values(L.stations).every(s => !s.n_train);
   if (L.obs_test) $("banner").innerHTML += `<div class="banner">Corrections are off for now: readings from MetService stations ${L.obs_test.stations.map(esc).join(" and ")} are logged privately and scored against the forecast, but they don't adjust it yet. Those stations are 10 to 15 km from the property, so the accuracy table below shows how the models matched them, not your exact spot. Source: MetService.</div>`;
+  else if (!anyCorr && L.history_ok === false && !noObs) $("banner").innerHTML += `<div class="banner">Showing raw model values for now. The weather-model history service (Open-Meteo) was unavailable this hour, so the local corrections could not be refitted. They come back automatically on a later run, usually within a few hours.</div>`;
   else if (!anyCorr) $("banner").innerHTML += noObs
     ? `<div class="banner">Raw model mode: this is the average of ${L.models.join(", ").toUpperCase()} with no local correction. No station observations are connected yet, so the accuracy scores below stay empty.</div>`
     : `<div class="banner">Showing raw model values. Local corrections switch on once enough station history is logged (${Object.values(L.stations).map(s => s.n_train).join(" / ")} matched hours so far; ≥72 needed).</div>`;

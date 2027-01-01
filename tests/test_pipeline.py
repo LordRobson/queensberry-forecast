@@ -389,3 +389,24 @@ def test_history_cache_tops_up_and_survives_a_refused_call(tmp_path, monkeypatch
     monkeypatch.setattr(openmeteo, "fetch_history", refused)
     c = openmeteo.fetch_history_cached(pd.Timestamp("2026-12-05", tz="UTC"), pd.Timestamp("2026-12-21", tz="UTC"), path)
     assert len(c) == len(b)
+
+
+def test_store_refuses_to_overwrite_unreadable_file_and_is_atomic(tmp_path):
+    from src import store
+    p = tmp_path / "x.csv"
+    a = pd.DataFrame({"k": [1, 2], "v": [1.0, 2.0]})
+    store.append(p, a, ["k"])
+    store.append(p, pd.DataFrame({"k": [3], "v": [3.0]}), ["k"])
+    assert len(store.read(p)) == 3 and (tmp_path / "x.csv.bak").exists() and not (tmp_path / "x.csv.tmp").exists()
+    p.write_bytes(b"\x00\x01garbage,\n\"unclosed")
+    with pytest.raises(store.StoreError):
+        store.append(p, pd.DataFrame({"k": [9], "v": [9.0]}), ["k"])
+    assert p.read_bytes().startswith(b"\x00\x01garbage")                # untouched
+
+
+def test_gap_report_counts_missing_hours():
+    now = pd.Timestamp("2026-12-30 12:00", tz="UTC")
+    idx = pd.date_range("2026-12-28 13:00", "2026-12-30 12:00", freq="h", tz="UTC").delete([5, 6, 7])
+    obs = pd.DataFrame({"time_utc": idx, "station": "ICROMW58"})
+    g = run.gap_report(obs, now, days=2)["ICROMW58"]
+    assert g["missing"] == 3 and g["longest_gap_h"] == 3

@@ -5,3 +5,6 @@ __pycache__/
 .env
 data/obs_log.csv
 data/hist_cache.csv
+
+*.bak
+*.tmp

@@ -46,7 +46,8 @@ def ingest_obs():
                     now_u = pd.Timestamp.now(tz="UTC")
                     mine = have[have["station"] == st]["time_utc"] if len(have) else []
                     first = pd.Timestamp(min(mine)) if len(mine) else None
-                    if since and (first is None or first > pd.Timestamp(since) + pd.Timedelta(hours=6)):
+                    sweep = now_u.hour == 3          # once a day, re-sweep the whole history from its start so an old gap can heal
+                    if since and (sweep or first is None or first > pd.Timestamp(since) + pd.Timedelta(hours=6)):
                         # the log is empty or missing the start (cache lost): rebuild from `since`, in chunks the Ecowitt API accepts
                         parts, t = [], pd.Timestamp(since)
                         while t < now_u:
@@ -55,7 +56,7 @@ def ingest_obs():
                         parts = [x for x in parts if len(x)]
                         new = pd.concat(parts) if parts else pd.DataFrame(columns=ecowitt.HOURLY_COLS)
                     else:
-                        t0 = max(pd.Timestamp(since), now_u - pd.Timedelta(days=2)) if since else now_u - pd.Timedelta(days=2)
+                        t0 = max(pd.Timestamp(since), now_u - pd.Timedelta(days=5)) if since else now_u - pd.Timedelta(days=5)
                         new = ecowitt.hourly(st, t0)
                 else:
                     new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2, fill_plain=bool(since))
@@ -266,6 +267,24 @@ def obs_combined(obs_adj):
     return out
 
 
+def gap_report(obs, now, days=14):
+    """Missing hourly readings per station over the last `days` (not before the station's start), for the run log and gaps.json."""
+    out = {}
+    end = now.floor("h")
+    for st, cfg in C.STATIONS.items():
+        t0 = max(end - pd.Timedelta(days=days), pd.Timestamp(cfg["since"]).ceil("h") if cfg.get("since") else end - pd.Timedelta(days=days))
+        want = pd.date_range(t0 + pd.Timedelta(hours=1), end, freq="h")
+        have = set(obs.loc[obs["station"] == st, "time_utc"]) if len(obs) else set()
+        miss = [t for t in want if t not in have]
+        longest = run_ = 0
+        for t in want:
+            run_ = run_ + 1 if t not in have else 0
+            longest = max(longest, run_)
+        out[st] = {"expected": len(want), "missing": len(miss), "longest_gap_h": longest,
+                   "first_missing": miss[0].strftime("%Y-%m-%dT%H:%MZ") if miss else None}
+    return out
+
+
 def rain_check(raw_log, corr_log, obs, now, days=10):
     """Per NZ day: rain your own station measured against the forecast issued the evening before, over the hours that have observations."""
     if not len(obs) or not len(raw_log):
@@ -441,6 +460,12 @@ def main():
     sc = verify.scorecard(raw_log, corr_log, obs) if len(raw_log) and len(obs) else {"rows": [], "skill": []}
     build_site(now, fc, blend, per_station, qb, correctors, obs_raw, hist_raw, hist, live_station(now), nowcast_info, mw)
     (C.SITE / "data" / "scorecard.json").write_text(json.dumps(sc, separators=(",", ":"), default=float))
+    try:
+        gaps = gap_report(obs_raw, now)
+        (C.SITE / "data" / "gaps.json").write_text(json.dumps(gaps, separators=(",", ":")))
+        log("observation gaps (last 14 days): " + " | ".join(f"{k}: {v['missing']}/{v['expected']} missing, longest {v['longest_gap_h']} h" for k, v in gaps.items()))
+    except Exception as e:
+        log(f"gap report failed: {e!r}")
     try:
         (C.SITE / "data" / "rain.json").write_text(json.dumps(rain_check(raw_log, corr_log, obs, now), separators=(",", ":"), default=float))
     except Exception as e:

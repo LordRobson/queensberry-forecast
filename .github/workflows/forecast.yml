@@ -43,6 +43,20 @@ jobs:
           key: obs-log-${{ github.run_id }}
           restore-keys: obs-log-
 
+      # Durable copy of the private logs: a separate PRIVATE repo (LordRobson/queensberry-data) with full git history.
+      # Skipped until the DATA_REPO_TOKEN secret exists, so the workflow works with or without it. When present, the
+      # private repo is the source of truth and overrides whatever the Actions cache restored.
+      - name: Restore logs from private data repo
+        env:
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          if [ -z "$DATA_REPO_TOKEN" ]; then echo "no DATA_REPO_TOKEN: using the Actions cache only"; exit 0; fi
+          git clone --quiet "https://x-access-token:${DATA_REPO_TOKEN}@github.com/LordRobson/queensberry-data.git" data-private \
+            || { echo "could not clone the data repo; using the Actions cache only"; exit 0; }
+          mkdir -p data
+          for f in obs_log.csv hist_cache.csv; do [ -s "data-private/$f" ] && cp "data-private/$f" "data/$f" && echo "restored $f from data repo"; done
+          exit 0
+
       - name: Fetch, correct, log, verify, build dashboard
         env:
           WU_API_KEY: ${{ secrets.WU_API_KEY }}
@@ -54,6 +68,21 @@ jobs:
         run: |
           python -m src.run || { echo "attempt 1 failed, retrying in 60s"; sleep 60; python -m src.run; } \
             || { echo "attempt 2 failed, retrying in 120s"; sleep 120; python -m src.run; }
+
+      - name: Save logs to private data repo
+        env:
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          [ -d data-private/.git ] || exit 0
+          cd data-private
+          for f in obs_log.csv hist_cache.csv; do [ -s "../data/$f" ] && cp "../data/$f" "$f"; done
+          git config user.name "forecast-bot"; git config user.email "forecast-bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -q -m "logs: $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push -q || { git pull -q --rebase && git push -q; } || echo "data repo push failed; the Actions cache still holds the logs"
+          fi
+          exit 0
 
       - name: Commit logs
         run: |

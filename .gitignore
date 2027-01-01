@@ -8,3 +8,4 @@ data/hist_cache.csv
 
 *.bak
 *.tmp
+data-private/

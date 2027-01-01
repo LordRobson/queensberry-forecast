@@ -101,3 +101,9 @@ MetService data. Readings in `data/obs_log.csv` are not committed (git-ignored, 
 ## Rain check
 
 The dashboard has a "Rain: what fell vs what was forecast" card. For each of the last 10 days it compares the own station's measured rain (mm and wet hours, from the own station ICROMW99 only) with the forecast issued the evening before (mm, expected wet hours and peak chance), using only hours that have readings. Built by `rain_check` in `src/run.py` into `data/rain.json`.
+
+## Keeping the logs safe
+
+The station readings (`obs_log.csv`) and the cached model history (`hist_cache.csv`) are not committed to this public repo. They live in the Actions cache and, once the `DATA_REPO_TOKEN` secret exists, in the private repo `LordRobson/queensberry-data`. Each run restores from that repo (it wins over the cache), and pushes the updated files back, so the logs keep full git history. The code also refuses to overwrite an unreadable log, writes atomically, keeps a `.bak`, re-reads your station's whole history once a day and logs any missing hours (`gaps.json`).
+
+To set it up: create the private repo `queensberry-data` (add a README so it isn't empty), make a fine-grained token limited to that repo with Contents: read and write, and add it to this repo as the secret `DATA_REPO_TOKEN`.

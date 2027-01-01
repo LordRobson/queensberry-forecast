@@ -43,8 +43,20 @@ def ingest_obs():
                     days = min(days, int((pd.Timestamp.now(tz="UTC") - pd.Timestamp(since)).days) + 2)
                 if C.STATIONS[st].get("source") == "ecowitt" and ecowitt.creds():
                     # own station: Ecowitt.net has it in 0.1 degree steps and promptly (WU history rounds and lags a few hours)
-                    t0 = max(pd.Timestamp(since), pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)) if since else pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=2)
-                    new = ecowitt.hourly(st, t0)
+                    now_u = pd.Timestamp.now(tz="UTC")
+                    mine = have[have["station"] == st]["time_utc"] if len(have) else []
+                    first = pd.Timestamp(min(mine)) if len(mine) else None
+                    if since and (first is None or first > pd.Timestamp(since) + pd.Timedelta(hours=6)):
+                        # the log is empty or missing the start (cache lost): rebuild from `since`, in chunks the Ecowitt API accepts
+                        parts, t = [], pd.Timestamp(since)
+                        while t < now_u:
+                            parts.append(ecowitt.hourly(st, t, min(t + pd.Timedelta(days=4), now_u)))
+                            t += pd.Timedelta(days=4)
+                        parts = [x for x in parts if len(x)]
+                        new = pd.concat(parts) if parts else pd.DataFrame(columns=ecowitt.HOURLY_COLS)
+                    else:
+                        t0 = max(pd.Timestamp(since), now_u - pd.Timedelta(days=2)) if since else now_u - pd.Timedelta(days=2)
+                        new = ecowitt.hourly(st, t0)
                 else:
                     new = wu.recent(st, key, days=days, pause=0.3 if (known or days <= 3) else 2.2, fill_plain=bool(since))
                 if since and len(new):
